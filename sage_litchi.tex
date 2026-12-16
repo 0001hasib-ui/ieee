@@ -117,10 +117,18 @@ The alert threshold $\tau$ is the empirical 99th percentile of $D^2$ over the tr
 and a sample that triggers the alert is classified as formalin-mixed; otherwise it is fresh if $\hat{y}\geq70$ and rotten otherwise. The gate is fitted twice, once on float32 scores and once on the deployed int8 scores.
 
 \subsection{Post-Training Quantisation}
-The trained network was exported and converted to a TensorFlow Lite flatbuffer with full 8-bit integer quantisation [26], using 300 training samples for calibration. Quantised values relate to real values through a scale $S$ and zero point $Z$,
+The trained network was exported and converted to a TensorFlow Lite flatbuffer with full 8-bit integer quantisation [26], using 300 training samples for calibration (Fig.~\ref{fig:quant}). Quantised values relate to real values through a scale $S$ and zero point $Z$,
 \begin{equation}
 q = \mathrm{round}\bigl(x/S\bigr) + Z, \qquad x \approx S\,(q-Z).
 \end{equation}
+For the converted model the input is quantised with a scale of 0.01671 and a zero point of $-128$, and the output is dequantised with a scale of 0.38444 and a zero point of $-128$; the interpreter reports input and output parameters from which the freshness index is recovered as $\hat{y} = 0.38444\,(q+128)$.
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=\columnwidth]{imgs/fig317.png}
+\caption{Post-training 8-bit quantisation workflow. The trained Keras model is exported as a SavedModel, converted with full-integer post-training quantisation calibrated on 300 training samples, and executed by the TensorFlow Lite interpreter with int8 input and output.}
+\label{fig:quant}
+\end{figure}
 
 \section{Experimental Setup}
 The pipeline was implemented in Python with TensorFlow/Keras [31], NumPy, pandas, and scikit-learn [32], and run in a Kaggle notebook on a CUDA-enabled GPU. The seed was 42 for NumPy and TensorFlow. Regression quality is reported as mean absolute error (MAE); classification as accuracy and per-class precision, recall, and F1 [36]; the alert as recall, precision, and a Wilson 95\% confidence interval [35]. Quantisation is assessed by file size, the float32--int8 index difference, and the int8 pipeline confusion matrix. The target platform is an ESP32-S3-based handheld design with an OV2640 camera, a ZE08-CH2O formaldehyde module, a BME680 environmental array, and an MLX90614 infrared thermometer; the hardware was designed but not built or measured in this study.
@@ -198,7 +206,21 @@ Macro average & 0.987 & 0.987 & 0.987 & 448 \\
 \end{figure}
 
 \subsection{Quantisation and Edge Footprint}
-The saved Keras archive (4,141.7~KB, including optimiser state) becomes a 357.9~KB int8 flatbuffer, a 91.4\% reduction; against the like-for-like float32 weights (1,363.8~KB for 349,121 parameters) the reduction is 73.8\%, close to the expected factor of four [Table~\ref{tab:size}]. On the full test set the int8 and float32 indices agree within one point for 99.6\% of samples (mean absolute difference 0.173, maximum 1.50), and every three-class decision is unchanged. The mean inference time of the int8 fusion head was 0.045~ms per sample on the notebook CPU, a host-side measurement of the head only.
+The saved Keras archive (4,141.7~KB, including optimiser state) becomes a 357.9~KB int8 flatbuffer, a 91.4\% reduction; against the like-for-like float32 weights (1,363.8~KB for 349,121 parameters) the reduction is 73.8\%, close to the expected factor of four [Table~\ref{tab:size}, Fig.~\ref{fig:size}]. On the full test set the int8 and float32 indices agree within one point for 99.6\% of samples (mean absolute difference 0.173, maximum 1.50; Fig.~\ref{fig:agree}), and every three-class decision is unchanged. The mean inference time of the int8 fusion head was 0.045~ms per sample on the notebook CPU, a host-side measurement of the head only.
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=\columnwidth]{imgs/fig49.png}
+\caption{Model size before and after 8-bit quantisation: the 4,141.7~KB Keras archive and the 357.9~KB TFLite int8 flatbuffer. The like-for-like float32 weight size is 1,363.8~KB.}
+\label{fig:size}
+\end{figure}
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=\columnwidth]{imgs/fig410.png}
+\caption{Agreement between the float32 and int8 freshness index on the 448 test samples, coloured by true class. All points lie on the line of equal values (mean absolute difference 0.173 points, maximum 1.50).}
+\label{fig:agree}
+\end{figure}
 
 \begin{table}[!t]
 \caption{Model Size Comparison}
