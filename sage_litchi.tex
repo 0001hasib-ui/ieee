@@ -73,6 +73,7 @@ Final paired samples & 2{,}981 \\
 Sensor values ($2{,}981 \times 7$) & 20{,}867 \\
 Training / validation / test & 2{,}086 / 447 / 448 \\
 Test composition (F / R / FM) & 150 / 148 / 150 \\
+Index bands (F / FM / R) & 92--99 / 70--84 / 2--18 \\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -89,7 +90,33 @@ Each smoothed channel is then filtered with a scalar Kalman filter [20] whose me
 \begin{equation}
 r_t = r_0\Bigl(1 + \tfrac{1}{10}\sum_{j=0}^{9} |\nu_{t-j}| \,\big/\, \bigl(|z_t|+\varepsilon\bigr)\Bigr),
 \end{equation}
-with $q = 10^{-4}$, $r_0 = 0.1$, and $P_0 = 1$. Baseline tracking subtracts the median of the first 100 filtered values so that the model sees deviations from the sensor's initial operating level, and min--max scaling with training-split limits maps each channel to $[0,1]$. As a worked example, a raw formaldehyde reading of 3.381 becomes 3.865 after averaging, 3.523 after filtering, 3.472 after baseline subtraction, and is then scaled to 0.941.
+with $q = 10^{-4}$, $r_0 = 0.1$, and $P_0 = 1$. Baseline tracking subtracts the median of the first 100 filtered values so that the model sees deviations from the sensor's initial operating level, and min--max scaling with training-split limits maps each channel to $[0,1]$ [Table~\ref{tab:telemetry}]. As a worked example, a raw formaldehyde reading of 3.381 becomes 3.865 after averaging, 3.523 after filtering, 3.472 after baseline subtraction, and is then scaled to 0.941. Fig.~\ref{fig:telemetry} shows the raw and conditioned gas traces over the first 1,200 dataset rows: the raw ethanol and CO$_2$ readings step up by roughly an order of magnitude near row 1,000, where the rotten-class rows begin, while the conditioned traces stay near zero and follow the step with a lag of one to two hundred rows because the filter carries its state across class boundaries, an artefact discussed in Section~VII.
+
+\begin{table}[!t]
+\caption{Telemetry Channels in the LADD Sensor File}
+\label{tab:telemetry}
+\centering
+\begin{tabular}{rlll}
+\toprule
+Index & Channel & Unit & Group \\
+\midrule
+0 & Moisture & \% & Physicochemical \\
+1 & Firmness & kg/cm$^2$ & Physicochemical \\
+2 & pH & -- & Physicochemical \\
+3 & Total soluble solids & $^\circ$Brix & Physicochemical \\
+4 & Ethanol & ppm & Gas \\
+5 & CO$_2$ & ppm & Gas \\
+6 & Formaldehyde & ppm & Gas \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=\columnwidth]{imgs/fig44.png}
+\caption{Raw and conditioned gas telemetry for the first 1,200 dataset rows. The conditioned traces (moving average, adaptive Kalman filter, and baseline subtraction) stay near zero and follow the class step near row 1,000 with a lag.}
+\label{fig:telemetry}
+\end{figure}
 
 \subsection{Hybrid Late-Fusion Network}
 The 1,287-dimensional joint vector $[\mathbf{F}_v \,|\, \mathbf{s}']$ is split into its visual (1,280) and sensor (7) parts (Fig.~\ref{fig:pipeline}). The visual branch applies dense--ReLU(256), dropout 0.2 [34], and dense--ReLU(64); the sensor branch a single dense--ReLU(64). The two 64-dimensional representations are combined by element-wise addition (late fusion) [18], passed through dense--ReLU(64) with dropout 0.2, and mapped through a sigmoid scaled by 100:
@@ -134,6 +161,16 @@ For the converted model the input is quantised with a scale of 0.01671 and a zer
 The pipeline was implemented in Python with TensorFlow/Keras [31], NumPy, pandas, and scikit-learn [32], and run in a Kaggle notebook on a CUDA-enabled GPU. The seed was 42 for NumPy and TensorFlow. Regression quality is reported as mean absolute error (MAE); classification as accuracy and per-class precision, recall, and F1 [36]; the alert as recall, precision, and a Wilson 95\% confidence interval [35]. Quantisation is assessed by file size, the float32--int8 index difference, and the int8 pipeline confusion matrix. The target platform is an ESP32-S3-based handheld design with an OV2640 camera, a ZE08-CH2O formaldehyde module, a BME680 environmental array, and an MLX90614 infrared thermometer; the hardware was designed but not built or measured in this study.
 
 \section{Results}
+
+\subsection{Training Behaviour}
+Training runs for 60 epochs; the validation loss reaches its lowest logged value (18.76, validation MAE 3.42) near epoch 30 and then fluctuates between 18.8 and 22.2 while the training loss keeps falling to 12.77 (MAE 2.76) at epoch 60 (Fig.~\ref{fig:training}). The divergence is a mild overfitting expected of a 349,121-parameter head trained on 2,086 samples. The final-epoch model, which is the one evaluated, is within 0.01 MAE of the best logged validation value, so the absence of early stopping costs little for this run.
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=\columnwidth]{imgs/fig41.png}
+\caption{Training and validation curves over 60 epochs: (A) mean squared error (log scale) and (B) mean absolute error. Validation levels off after about 20 epochs while training continues to fall.}
+\label{fig:training}
+\end{figure}
 
 \subsection{Freshness Index Regression}
 On the 448-sample test set the overall MAE is 3.38 index points [Table~\ref{tab:regression}]: 2.19 for fresh, 4.10 for rotten, and 3.87 for formalin-mixed. Predicted class means are within 1.0 point of the reference means. Because the reference index within each class is a uniform random draw, the best possible class-only predictor is the class midpoint, whose expected absolute error is band-width/4; weighted by class sizes this floor is about 3.08 points. The measured 3.38 therefore reflects near-complete recovery of the class band structure, and the MAE should not be read as physical freshness precision.
@@ -220,6 +257,15 @@ The saved Keras archive (4,141.7~KB, including optimiser state) becomes a 357.9~
 \includegraphics[width=\columnwidth]{imgs/fig410.png}
 \caption{Agreement between the float32 and int8 freshness index on the 448 test samples, coloured by true class. All points lie on the line of equal values (mean absolute difference 0.173 points, maximum 1.50).}
 \label{fig:agree}
+\end{figure}
+
+The int8-minus-float32 error is centred at zero, with almost all differences within $\pm0.5$ points (Fig.~\ref{fig:qerr}) -- small relative to the 3.38-point MAE and the 7--16-point widths of the class bands, and consistent with the unchanged decisions.
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=\columnwidth]{imgs/fig411.png}
+\caption{Quantisation error (int8 minus float32 freshness index) on the test set. The distribution is centred at zero with a mean absolute difference of 0.173 and a maximum of 1.50 index points.}
+\label{fig:qerr}
 \end{figure}
 
 \begin{table}[!t]
