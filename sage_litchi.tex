@@ -13,11 +13,12 @@
 
 \title{Image and Sensor Data Integration with Mahalanobis Distance for AI-Enabled Litchi Freshness and Formalin Detection}
 
-\author{Md.~Hasibul~Islam%
-\thanks{Manuscript prepared November 2026. The author is with the Department of Software Engineering, Daffodil International University, Dhaka, Bangladesh.}}
+\author{Md.~Hasibul~Islam,
+        and~Kamrul~Islam~Shahin%
+\thanks{Manuscript prepared November 2026. The authors are with the Department of Software Engineering, Daffodil International University, Dhaka, Bangladesh. K.~I.~Shahin is an Associate Professor and supervised this work.}}
 
 \markboth{IEEE Journal Format}%
-{Islam: Image and Sensor Data Integration for Litchi Freshness and Formalin Detection}
+{Islam and Shahin: Image and Sensor Data Integration for Litchi Freshness and Formalin Detection}
 
 \maketitle
 
@@ -57,7 +58,7 @@ To our knowledge, prior work treats image quality assessment and chemical screen
 \subsection{Dataset, Synchronisation, and Partitioning}
 The LADD benchmark [4] contains 3,000 RGB litchi images (1,000 per class: fresh, rotten, and formalin-mixed, the latter treated with a 10\% raw-formalin solution), each with one row of sensor data comprising four physicochemical channels (moisture, firmness, pH, total soluble solids) and three gas channels (ethanol, CO$_2$, formaldehyde in ppm) [Table~\ref{tab:dataset}]. Each CSV row was matched to its image by identifier; 19 rows could not be paired and were dropped, leaving 2,981 samples with 20,867 sensor values (999 fresh, 982 rotten, 1,000 formalin-mixed). The classes are nearly balanced (1.05:1).
 
-The dataset carries class labels but no continuous freshness score, so a reference index was drawn uniformly at random from a class-conditioned band (fresh 92--99, formalin-mixed 70--84, rotten 2--18) with a fixed seed. This index is a design device, not a physical measure; its implications are discussed in Section~VI. The samples were split 70/15/15 stratified on the class label with seed 42, giving 2,086 training, 447 validation, and 448 test samples (150 fresh, 148 rotten, 150 formalin-mixed). All fitted statistics (network weights, scaler limits, and anomaly statistics) come from the training split alone.
+The dataset carries class labels but no continuous freshness score, so a reference index was drawn uniformly at random from a class-conditioned band (fresh 92--99, formalin-mixed 70--84, rotten 2--18) with a fixed seed. This index is a design device, not a physical measure; its implications are discussed in Section~VI. The samples were split 70/15/15 stratified on the class label with seed 42, giving 2,086 training, 447 validation, and 448 test samples (150 fresh, 148 rotten, 150 formalin-mixed). All fitted statistics (network weights, scaler limits, and anomaly statistics) come from the training split alone. Table~\ref{tab:samples} lists representative raw CSV rows for each class and Fig.~\ref{fig:samples} shows example images. The fresh and formalin-mixed rows are nearly interchangeable in every channel except formaldehyde (HCHO), while the rotten rows show lower firmness, soluble solids, and moisture together with sharply higher ethanol and CO$_2$; this is the joint signature the gate exploits.
 
 \begin{table}[!t]
 \caption{Dataset Cleaning and Partition Summary}
@@ -76,6 +77,35 @@ Test composition (F / R / FM) & 150 / 148 / 150 \\
 Index bands (F / FM / R) & 92--99 / 70--84 / 2--18 \\
 \bottomrule
 \end{tabular}
+\end{table}
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=\columnwidth]{imgs/fig_samples.png}
+\caption{Example LADD images, three per class (top to bottom: fresh, rotten, and formalin-mixed). Formalin-mixed fruit is visually comparable to fresh fruit, which motivates the sensor fusion and the anomaly gate.}
+\label{fig:samples}
+\end{figure}
+
+\begin{table}[!t]
+\caption{Sample Records from the LADD Benchmark (Three per Class; HCHO = Formaldehyde)}
+\label{tab:samples}
+\centering
+\resizebox{\columnwidth}{!}{%
+\begin{tabular}{lrrrrrrr}
+\toprule
+Sample ID & Moist. (\%) & Firm. (kg/cm$^2$) & pH & TSS ($^\circ$Brix) & Ethanol (ppm) & CO$_2$ (ppm) & HCHO (ppm) \\
+\midrule
+litchi\_fresh (1)   & 78.84 & 2.85 & 4.88 & 16.64 & 0.14 & 389.5  & 0.05 \\
+litchi\_fresh (2)   & 79.84 & 2.90 & 4.90 & 18.69 & 0.33 & 243.8  & 0.01 \\
+litchi\_fresh (3)   & 79.56 & 2.33 & 4.51 & 16.72 & 0.32 & 265.2  & 0.04 \\
+litchi\_rotten (1)  & 64.56 & 0.67 & 4.14 & 11.90 & 6.42 & 1231.8 & 0.14 \\
+litchi\_rotten (98) & 62.98 & 0.84 & 4.01 & 8.94  & 6.42 & 1471.1 & 0.19 \\
+litchi\_rotten (100)& 60.31 & 1.01 & 3.75 & 9.24  & 5.68 & 1303.8 & 0.10 \\
+litchi\_formalin (534) & 77.99 & 3.67 & 4.95 & 19.38 & 0.60 & 340.7 & 4.87 \\
+litchi\_formalin (572) & 81.69 & 3.68 & 4.72 & 18.27 & 0.28 & 374.2 & 2.17 \\
+litchi\_formalin (67)  & 76.31 & 3.41 & 4.61 & 18.06 & 0.26 & 434.3 & 2.79 \\
+\bottomrule
+\end{tabular}}
 \end{table}
 
 \subsection{Visual Feature Extraction}
