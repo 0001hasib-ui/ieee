@@ -1,0 +1,1156 @@
+%% main.tex -- IEEE journal format (IEEEtran), generated from food_quality_thesis_fixed.docx
+\documentclass[journal]{IEEEtran}
+
+\usepackage{graphicx}
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{url}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{booktabs}
+\usepackage{array}
+
+\newcommand{\eqdef}{\ensuremath{\stackrel{\Delta}{=}}}
+
+\begin{document}
+
+\title{Image and Sensor Data Integration with Mahalanobis Distance for AI-Enabled Food Freshness and Safety Detection}
+
+\author{Md.~Hasibul~Islam%
+\thanks{Manuscript prepared November 2026. The author is with the Department of Software Engineering, Daffodil International University, Dhaka, Bangladesh.}}
+
+\markboth{Bachelor of Science in Software Engineering Thesis, Daffodil International University}%
+{Islam: Image and Sensor Data Integration with Mahalanobis Distance}
+
+\maketitle
+
+\begin{abstract}
+Formalin can hide the visible signs of decay, so treated fruit may be accepted by an image-only quality classifier even though it is unsafe to eat. The aim of this thesis is to develop an edge-oriented multimodal pipeline that fuses camera images and seven-channel gas and physicochemical telemetry to estimate a continuous freshness index and to screen for formalin adulteration in litchi. A total of 2,981 paired image--telemetry samples (999 fresh, 982 rotten and 1,000 formalin-mixed; 20,867 sensor values) from the public LADD benchmark are used, and features are extracted using a frozen MobileNetV2 model, the telemetry is conditioned by a moving average, innovation-adaptive Kalman filter and baseline tracking, and the 0--100 freshness index is regressed by a late-fusion network. A Mahalanobis distance gate, fitted on fresh samples over the freshness score and three gas channels, raises chemical-masking alerts for fruit that looks fresh but is not. On the stratified test set (448 samples) the three-class accuracy is 98.7\% and the mean absolute error is 3.38 index points; fresh and rotten fruit are separated with no errors, and 144 of 150 formalin-mixed samples (96.0\% recall) are flagged without any false alarm. Post-training 8-bit quantisation can compress the fusion head to 357.9 KB, approximately 1/4 of the weight size of the float32 model, and make the same decision as the float32 model. The thesis additionally records the limitations of the evidence: the freshness index is a class-conditioned reference that is not a physical measure, and the preprocessing is done in the order of the datasets, the anomaly statistics are fitted in-sample, and no measurements are done on the device. The results indicate feasibility on a controlled benchmark and steps towards field validation.
+\end{abstract}
+
+\begin{IEEEkeywords}
+Formalin adulteration, litchi freshness, multimodal sensor fusion, MobileNetV2, Kalman filtering, Mahalanobis distance, TinyML, post-training quantisation.
+\end{IEEEkeywords}
+
+\section{Introduction}
+\label{sec:ch1}
+
+Background and Motivation
+
+Fresh fruit is a perishable product, which has a fast quality deterioration from the farm to the consumer. The thin red pericarp of litchi (Litchi chinensis) turns brown within a few days after harvest, and after the onset of decay the aril will ferment rapidly. Sellers are thus continually pressured to improve the "shelf-life" of the fruits. This pressure has spurred the use of preservatives in several markets, including the use of formalin, an aqueous solution of formaldehyde, which is most often mentioned. The International Agency for the Research on Cancer (IARC) has designated formaldehyde as a carcinogenic agent to humans (IARC, 2012), therefore fruit treated with formaldehyde is not only of reduced quality but can also be dangerous.
+
+It is difficult to detect formalin adulteration by inspection. A treated fruit may appear fresher than an untreated fruit as the preservative will prevent browning, softening and mould formation; the reactions that buyers rely on as indicators of freshness. A purely visual system for quality assessment can then be deceived exactly in those cases, which are most important for food safety. Chemical laboratory tests can detect the presence of formaldehyde, but they are time-consuming, require trained personnel and are not applicable for screening large quantities at a wholesale market, cold-chain checkpoint or retail shelf.
+
+There are two technologies that make an alternative possible. First, there are low cost sensors for gas and physicochemical sensors that are able to communicate the presence of volatile chemicals like ethanol, carbon dioxide and formaldehyde that a camera is not able to detect. Secondly, compact neural network and 8-bit post training quantisation enable meaningful applications on microcontroller-type devices like ESP32-S3. A camera mounted on a gas-sensor array with the fusion model running in real-time at the inspection station could give a portable first-line screening process that would be able to flag fruit that appears suitable, but smells unacceptable. This thesis explores this notion on a public multimodal litchi benchmark.
+
+\subsection{Problem Statement}
+\label{sec:1.1}
+
+The symptoms of ageing are masked in formalin-treated fruit, leading to confusion with fresh fruit using image-only classifiers. Sensor-only classifiers do not have the surface information of the fruit, and are sensitive to drift, noise and cross-sensitivity of the sensing element. Most of the existing work approaches the two modalities independently, rarely generates a continuous freshness value that can be used as a threshold to make a useful decision about the freshness of the food, and usually does not report the accuracy that remains after the model is compressed for an embedded device. The first design question posed in this thesis is how to design a single compact pipeline that (i) can estimate the freshness index from an image and a sensor reading, (ii) can detect when a fruit that appears fresh has a chemically abnormal gas signature, this being what is called a chemical masking event, and (iii) can be quantised to run on a microcontroller.
+
+\subsection{Research Objectives}
+\label{sec:1.2}
+
+The overall goal is to develop, test and validate a multimodal edge-based pipeline for freshness assessment and formalin adulteration detection of litchis. Specific objectives are:
+
+Create an image--telemetry manifest that can be synchronised off the LADD benchmark and subsequently split into stratified sets of training, validation and test images;
+
+Condition the gas telemetry using a moving average, innovation adaptive Kalman filter and baseline tracking;
+
+Train a late fusion hybrid network that regresses a freshness index between 0 and 100;
+
+To perform chemical-masking events detection with an anomaly gate based on Mahalanobis-distance on fresh samples only.
+
+To quantise the fusion network to 8-bit integers and quantify the reduction in size; and
+
+To clearly identify which aspects of the evaluation are used for general conclusions and which aspects are not used for general conclusions.
+
+\subsection{Research Questions}
+\label{sec:1.3}
+
+RQ1. How accurately can a hybrid image--sensor network estimate a continuous freshness index for held-out samples?
+
+RQ2. Can a Mahalanobis gate flag formalin-treated fruit whose freshness score lies in the "fresh" window but whose gas signature is abnormal, without raising false alerts on genuinely fresh or rotten fruit?
+
+RQ3. How much smaller does 8-bit post-training quantisation make the model, and how much does it change the output?
+
+RQ4. What are some threats to validity in the dataset construction and in the pipeline design, and how do they affect the conclusions that can be drawn?
+
+\subsection{Scope and Delimitations}
+\label{sec:1.4}
+
+This study relies on a single dataset publicly available, 3,000 samples of litchi fruit were collected under the controlled lighting and background, each with 7 channels of sensors \cite{tasnim2025}. Of these, 2,981 samples could be paired with their image, which gives 2,981 $\times$ 7 = 20,867 sensor values. This is the target variable which is a freshness index computed from the class label as described in Section~\ref{sec:3.4}. The study does not include new data collection, does not consider other fruit species and does not report on device latency or energy. The platform is a model ESP32-S3 based handheld device (Section~\ref{sec:3.14}), but the experiments are based on measurements of published datasets rather than hardware testing. Here, the backbone of MobileNetV2 is executed separately and is not part of the quantised artefact evaluated, the exported 8-bit model is the fusion head that runs on a precomputed visual feature vector.
+
+\subsection{Contributions}
+\label{sec:1.5}
+
+An end-to-end solution, from synchronised ingestion to a quantised TensorFlow Lite model, in one notebook.
+
+A late-fusion regressor on frozen MobileNetV2 features and conditioned telemetry that reaches a mean absolute error of 3.38 index points on a 448-sample test set.
+
+The Mahalanobis chemical-masking gate detects 144 of 150 formalin-mixed test samples, with no false alerts on fresh or rotten samples, with full pipeline accuracy of 3-class 98.7\% in both the float32 version and the 8-bit quantised version.
+
+A 91.4\% size reduction from the saved Keras archive (357.9 KB) is achieved with an 8-bit version of the model, along with an in-depth discussion of what this size comparison implies and what it does not.
+
+An explicit limitations analysis of the synthetic nature of the index target, the sequence order pre-processing, the in-sample fitting of the anomaly statistics, and the lack of hardware measurements.
+
+\subsection{Organization of the Thesis}
+\label{sec:1.6}
+
+Section~ef{sec:ch2} provides a survey on the background of food quality assessment, vision and gas sensing, sensor fusion, signal conditioning, anomaly detection and embedded inference and defines the research gap. The data description, preprocessing, network, anomaly module, quantisation and evaluation protocol are described in the Section~ef{sec:ch3}. Section~ef{sec:ch4} discusses and presents the results along with the limitations of the study. Section~ef{sec:ch5} concludes and provides a future work. The appendices include a model summary at the layer level and key code fragments with artefacts to reproduce the results.
+
+\section{Background and Literature Review}
+\label{sec:ch2}
+
+2.1  Introduction
+
+This chapter covers the concepts underpinning the proposed pipeline and places the work in context with respect to existing approaches. The focus is on the concepts that directly inform the design decisions in Section~ef{sec:ch3}: why vision alone is not sufficient, why gas telemetry requires conditioning, why late fusion is used, why a distance based anomaly gate is the right approach and why quantisation is required for deployment.
+
+\subsection{Food Quality Assessment and Formalin Adulteration}
+\label{sec:2.1}
+
+Fruit quality is traditionally assessed by firmness, moisture, acidity, soluble solids and visually (colour, surface defects etc). As fruit ages or decays, firmness and moisture decrease, pH will change and microbial activity will lead to the production of volatile metabolites (ethanol and CO2 being the most prominent from fermentation). That's the basis of both the human inspection and instrumental quality control.
+
+Formalin adulteration completely breaks the relationship. It stops the growth of microbes and 'wets' the tissue so it stays firm and moist in an abnormal way. It delays the onset of any visible deterioration and introduces a chemical (formaldehyde) which isn't present in the untreated fruit at the same levels. The IARC monograph on formaldehyde states that it causes cancer of the nasopharynx and leukaemia in humans (IARC, 2012) so it's a public health issue rather than just a quality issue. A screening system therefore has to be capable of detecting the presence of the adulterant rather than simply the absence of spoilage.
+
+\subsection{Computer Vision for Fruit Quality Assessment}
+\label{sec:2.2}
+
+CNNs are by far the most common approach to image quality assessment. Given the relatively small size of the available labelled agricultural datasets, the standard approach is to use transfer learning: a network that has been pre-trained on ImageNet \cite{deng2009} is used as a feature extractor and only a small task-specific head is trained \cite{pan2010,yosinski2014}. MobileNetV2 \cite{sandler2018} is a particularly attractive architecture for edge applications as its inverted residual blocks with linear bottlenecks (built upon the depthwise separable convolutions of the original MobileNet \cite{howard2017}) provide a very good balance of accuracy and efficiency. With the classification layer removed and global average pooling applied, it produces a 1280 dimensional descriptor for a 224 x 224 RGB image which is the visual representation used in this thesis.
+
+The limitation of vision alone is that the image contains information only about the outside. For formalin-mixed litchi the exterior is deliberately preserved, so the visual feature vector alone is expected to place treated fruit close to fresh fruit.
+
+\subsection{Gas and Physicochemical Sensing}
+\label{sec:2.3}
+
+Arrays of partially selective gas sensors (commonly known as electronic noses) have been used to characterise volatile profiles since the 1980s/90s \cite{gardner1994}. In the food application they respond to ethanol, CO2 and a range of other VOCs associated with ripening and spoilage and with the right element will also respond to formaldehyde. The practical problems are baseline drift, sensor noise, slow response and cross-sensitivity to humidity and temperature. Signal conditioning is therefore a necessity if you're going to use such telemetry as a model input. The LADD benchmark pairs each image with moisture, firmness, pH, total soluble solids, ethanol, CO2 and formaldehyde values \cite{tasnim2025}.
+
+\subsection{Multimodal Sensor Fusion}
+\label{sec:2.4}
+
+Multimodal machine learning is surveyed by Baltru\v{s}aitis et al. (2019) who split it into early (feature level), late (decision or representation level) and hybrid fusion. Early fusion simply concatenates the raw features and has one network to learn all the interactions. It can be quite brittle if the modalities are very different in dimensionality (which they are in this case, 1280 visual dimensions versus 7 sensor dimensions). Late fusion has each modality processed in its own branch and then the representations are combined. The network proposed here is a late fusion design with each branch being projected to the same width prior to an element-wise addition so that the small sensor branch isn't completely drowned out by the large visual descriptor.
+
+\subsection{Signal Conditioning: Moving Average and Kalman Filtering}
+\label{sec:2.5}
+
+A moving average is the simplest of the smoothers and does a good job of suppressing high frequency noise at the cost of lag and blurred transitions. The Kalman filter \cite{kalman1960} is the minimum variance recursive estimator for a linear system with Gaussian noise. It's a filter which balances a process model against noisy measurements via the Kalman gain. If the noise level is unknown then the measurement noise term can be adapted online from the innovation sequence (the difference between the measurement and the prediction). The larger the innovation the less reliable the measurement is (or the more likely it is that there's a genuine change in the signal) and the filter will respond to that by adjusting its gain. Baseline tracking then removes the slowly varying offset of the sensor so that the model sees the deviations rather than the absolute readings.
+
+\subsection{Anomaly Detection with Mahalanobis Distance}
+\label{sec:2.6}
+
+The Mahalanobis distance \cite{mahalanobis1936} is a measure of how far a point is from the centre of a distribution, in units that take account of the covariance between the variables. It's not scale invariant like the Euclidean distance and it does respect correlation so a point which is unremarkable in every single variable individually but is unusual in combination will still be detected \cite{bishop2006}. If you fit the mean and covariance on a reference class (here fresh fruit) then the Mahalanobis distance becomes a one-class novelty detector: anything that is far from the distribution of the reference class will be flagged. For small dimensions and large training samples the sample covariance is fine; when the covariance is poorly conditioned shrinkage estimators (e.g. the Ledoit and Wolf~\cite{ledoit2004} estimator) are to be preferred.
+
+\subsection{Edge Deployment and Quantisation}
+\label{sec:2.7}
+
+Running the models directly on the sensor eliminates network latency and keeps the data local. Microcontroller class platforms have very tight memory and compute constraints; the ESP32-S3 for example is a dual core Xtensa device with 512 KB of on chip SRAM and instruction set extensions for neural network workloads (Espressif Systems, 2023). TensorFlow Lite Micro was specifically designed for such platforms (Warden \& Situnayake, 2019 \cite{david2021}). Post-training integer quantisation maps the floating point weights and activations to 8-bit integers via an affine mapping (scale and zero point) using a small representative dataset to calibrate the activation ranges \cite{jacob2018}. This typically results in a reduction of weight storage by a factor of four and allows for integer only arithmetic at the cost of a small but measurable loss of precision.
+
+\subsection{Research Gap}
+\label{sec:2.8}
+
+Table~\ref{tab:2.1} summarises the three families of approach discussed above. Each has its own characteristic blind spot. The blind spot that is most important for adulteration (i.e. a fruit that looks fresh) is addressed by combining them into a single compact, quantizable  model and then gating the output with an explicit anomaly test.
+
+\begin{table*}[!t]
+\centering
+\caption{Comparison of sensing and modelling approaches}
+\label{tab:2.1}
+\footnotesize
+\begin{tabular}{p{4.5cm}ll}
+\hline
+Approach & Strength & Main limitation \\
+\hline
+Image-only CNN & Rich exterior cues; cheap camera & Preservative hides visible decay \\
+Gas / sensor-only & Detects volatile and chemical signatures & Drift, noise, no appearance information \\
+Multimodal fusion + anomaly gate & Cross-checks appearance against chemistry & Needs aligned data; more design choices \\
+\hline
+\end{tabular}
+\end{table*}
+Very few public datasets actually have the image and the sensor readings for the same fruit sample, which is why evaluation of such systems tends to be based on benchmarks like LADD. The consequence, discussed in Section~\ref{sec:4.9}, is that conclusions are only as strong as the benchmark's construction.
+
+\subsection{Summary}
+\label{sec:2.9}
+
+The literature supports five design choices: a frozen pre-trained MobileNetV2 as the visual encoder, adaptive filtering and baseline tracking for the gas telemetry, late fusion of the two modalities, a Mahalanobis gate on fresh samples for adulteration screening and then 8-bit quantisation for edge deployment. Section~ef{sec:ch3} describes how each was implemented.
+
+\section{Methodology}
+\label{sec:ch3}
+
+3.1  Introduction
+
+This chapter details the pipeline from the raw benchmark files through to a quantised model and an alert decision. The design has five main blocks: synchronised ingestion, cross-domain feature extraction, telemetry conditioning, late-fusion regression with Mahalanobis anomaly detection, and post-training quantisation for the ESP32-S3. Fig.~\ref{fig:3.1} breaks these blocks down into nine stages. Every numerical value reported below is taken from the implementation notebook that goes with this thesis.
+
+Fig.~\ref{fig:3.1} summarises the methodology stage by stage as a table: what is done at each stage, what goes in, what comes out and where it is described. It is a reading guide to the chapter; the block architecture of the complete system, showing how the two data streams are connected, is given separately in Fig.~\ref{fig:3.2} (Section~\ref{sec:3.2}).
+
+\begin{figure*}[!t]
+\centering
+\includegraphics[width=\textwidth]{imgs/fig31.png}
+\caption{Stage-wise summary of the methodology}
+\label{fig:3.1}
+\end{figure*}
+
+Reading Fig.~\ref{fig:3.1} from top to bottom follows the order in which the notebook was run. Stages 1 to 4 prepare the two kinds of input: the image side (blue) ends in the 1,280 dimensional vector Fv and the telemetry side (orange) ends in seven scaled channels. Stages 5 and 6 join them into the 1,287 dimensional joint vector and train the late-fusion network that outputs the freshness index. Stage 7 converts that network to int8 (4,141.7 KB to 357.9 KB), and stages 8 and 9 apply the Mahalanobis gate and the threshold rules to give the final class. The paired dataset has 2,981 usable samples out of 3,000 because 19 of the 3,000 rows could not be paired with an image.
+
+\subsection{Overall System Architecture}
+\label{sec:3.1}
+
+Fig.~\ref{fig:3.2} shows the data flow. The fruit image is encoded by a frozen MobileNetV2 into a 1280 dimensional vector. The 7 channel telemetry is smoothed, filtered, baseline corrected and scaled. The two are concatenated into a 1287 dimensional joint vector which is then passed to the hybrid network which produces a freshness index between 0 and 100. After training the network is converted via post-training 8-bit quantisation into a TensorFlow Lite model and the index produced by this int8 model (together with the three gas channels) feeds into the Mahalanobis gate which decides whether a fruit that appears fresh should be raised as a chemical masking alert.
+
+\begin{figure*}[!t]
+\centering
+\includegraphics[width=\textwidth]{imgs/fig32.png}
+\caption{Overall pipeline of the proposed multimodal system}
+\label{fig:3.2}
+\end{figure*}
+
+Fig.~\ref{fig:3.2} is read left to right in two parallel streams. The upper stream (blue) takes the image and turns it into the 1280 dimensional visual vector Fv. The lower stream (orange) takes the seven telemetry channels and conditions them. The green boxes are the fusion stage: the joint vector goes through the hybrid network, the trained float32 network is converted to an int8 model (teal) and the freshness index of that int8 model is an input to the Mahalanobis gate (purple). The gas channels also go directly to the gate as well as being part of the joint vector so the chemical evidence that is used to trigger the alert is not dependent on the image branch.
+
+\subsection{Dataset}
+\label{sec:3.2}
+
+The experiments make use of the LADD benchmark (DOI 10.17632/6n9zbrp75r.1 \cite{tasnim2025}), a multimodal image--sensor dataset for litchi freshness and formalin adulteration detection available on Mendeley Data. The dataset comprises 3,000 RGB images (1,000 for each of the three classes) all acquired under the same lighting and background conditions with one row of sensor data per sample. As per the dataset description the Fresh class is fruit that has naturally ripened, the Rotten class is fruit that has gone off (i.e. has microbial decay) and the Formalin-Mixed class is fruit that has been treated with a solution of 90\% water and 10\% raw formalin. Table~\ref{tab:3.1} lists the seven telemetry channels. Channels 4 to 6 (ethanol, CO2 and formaldehyde; indices as in Table~\ref{tab:3.1}) are the gas channels used by the anomaly module.
+
+\begin{table}[!t]
+\centering
+\caption{Telemetry channels in the LADD sensor file}
+\label{tab:3.1}
+\footnotesize
+\begin{tabular}{llll}
+\hline
+Index & Channel & Unit & Group \\
+\hline
+0 & Moisture & \% & Physicochemical \\
+1 & Firmness & kg/cm$^2$ & Physicochemical \\
+2 & pH & -- & Physicochemical \\
+3 & Total soluble solids (TSS) & $^\circ$Brix & Physicochemical \\
+4 & Ethanol & ppm & Gas \\
+5 & CO$_2$ & ppm & Gas \\
+6 & Formaldehyde & ppm & Gas \\
+\hline
+\end{tabular}
+\end{table}
+The telemetry has two sets of channels. The four physicochemical channels (moisture, firmness, pH and TSS) are indicative of the fruit tissue state and the three gas channels (ethanol, CO2 and formaldehyde) are indicative of the volatile compounds. The dataset description states that fresh samples have high moisture (75--82\%), a firmness of 2--4 kg/cm2 and a pH of 4.5--5.0 with very low volatile compounds. Rotten samples have reduced moisture and firmness, a lower pH and elevated ethanol and CO2 as a result of fermentation. Formalin-mixed samples have moisture and firmness that remain abnormally stable together with formaldehyde at 2--5 ppm. The description doesn't state which instrument the readings were taken with or whether each value was taken on the individual fruit so the telemetry is used as is.
+
+Fig.~\ref{fig:3.3} shows the number of paired samples in each class (999 Fresh, 982 Rotten and 1,000 Formalin-Mixed) together with one example sample of each class. Fig.~\ref{fig:3.4} summarises the distribution of the seven raw telemetry channels per class. Moisture, firmness, pH and TSS are lower for the Rotten class than for the other two, which overlap on these channels, and formaldehyde is clearly raised only for the Formalin-Mixed class.
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=\columnwidth]{imgs/fig33.png}
+\caption{Class balance of the paired dataset (A) and one example sample per class (B)}
+\label{fig:3.3}
+\end{figure}
+
+Fig.~\ref{fig:3.3} (A) shows the three classes are pretty much balanced (once the 19 unpaired rows are taken out at least) with 999, 982 and 1,000 samples respectively so the overall accuracy isn't inflated by a single dominant class. Fig.~\ref{fig:3.3} (B) shows one image of each class. The three fruit are obviously quite different in colour and surface texture in these examples but again one image tells you nothing about how well an image alone would be able to separate the classes. For the formalin treated fruit the preservative is expected to preserve the outside (Section~\ref{sec:2.3}).
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=\columnwidth]{imgs/fig34.png}
+\caption{Raw telemetry channels by class; boxes show the class distribution and stars mark the example samples of Fig.~\ref{fig:3.3}}
+\label{fig:3.4}
+\end{figure}
+
+Fig.~\ref{fig:3.4} has each box covering the middle half of the samples in a class, the orange line is the median, the whiskers show the spread beyond the box and the stars are the samples from Fig.~\ref{fig:3.3}. The Rotten class is clearly separated from the other two on all channels: moisture, firmness, pH and TSS are all lower and ethanol and CO2 are all much higher. The Fresh and Formalin-Mixed classes overlap on moisture, pH and TSS with the formalin-treated fruit being slightly firmer. Only formaldehyde cleanly separates Formalin-Mixed from Fresh (median \textasciitilde{}3.5 ppm vs. values close to zero for the other two classes). That's why the anomaly gate of Section~\ref{sec:3.9} is based on the gas channels.
+
+\subsection{Synchronised Ingestion and the Freshness Index Target}
+\label{sec:3.3}
+
+Each CSV row is matched to its image via the image id. The Fresh images have a file number offset of 1000 from the CSV id, the Rotten and Formalin images are at the same file number as the CSV id. Any rows where the image file can't be found are simply dropped. Of the 3,000 rows we had 2,981 were matched and 19 were dropped. The final dataset is therefore 2981 samples (each with one image and 7 telemetry values) for a total of 2,981 x 7 = 20,867 sensor values. Per class that's 999 x 7 = 6,993 values for Fresh, 982 x 7 = 6,874 for Rotten and 1000 x 7 = 7,000 for Formalin-Mixed. The dataset has class labels and sensor values, but no continuous freshness score. In order to create a regression target we assigned each sample a reference freshness index by taking a value uniformly at random from a band defined by its class (using a seeded numpy random number generator with seed 42). The bands are given in Table~\ref{tab:3.2}. The formalin band is placed somewhere between the fresh and rotten bands, but very close to the fresh end to reflect the fact that formalin treated fruit is acceptable. It is absolutely vital to make it clear that this index is a device of the study design and not a real measure of shelf life. There is random variation within a class (which no input can account for) and between classes it is just a proxy for the class label. The implications for interpretation are discussed in Section~\ref{sec:4.9}.
+
+\begin{table}[!t]
+\centering
+\caption{Class-conditioned reference freshness index bands}
+\label{tab:3.2}
+\begin{tabular}{lll}
+\hline
+Class & Band (index points) & Interpretation \\
+\hline
+Fresh & 92 -- 99 & Optimal freshness \\
+Formalin-Mixed & 70 -- 84 & Looks acceptable, chemically adulterated \\
+Rotten & 2 -- 18 & Spoiled \\
+\hline
+\end{tabular}
+\end{table}
+\subsection{Data Partitioning}
+\label{sec:3.4}
+
+The 2,981 paired samples were split 70/15/15 into training, validation and test sets with stratification on the class label and a fixed random seed of 42 (scikit-learn \cite{pedregosa2011}). The test set comprises 150 Fresh, 148 Rotten and 150 Formalin-Mixed samples. With respect to the sensor values the training, validation and test sets contain 2,086 x 7 = 14,602, 447 x 7 = 3,129 and 448 x 7 = 3,136 values respectively (20,867 in total). The indices were saved so that all the figures and tables can be reproduced on the exact same partition.
+
+Fig.~\ref{fig:3.5} shows how the 2,981 paired samples were divided. The split is stratified on the class label, so every subset keeps the class proportions. Only the training subset is used to fit the network, the min--max scaler and the Mahalanobis statistics; the validation subset monitors training and the test subset is used once for the final evaluation.
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=\columnwidth]{imgs/fig35.png}
+\caption{Stratified 70/15/15 data partition and composition of the test set}
+\label{fig:3.5}
+\end{figure}
+
+In Fig.~\ref{fig:3.5} the training block is 2,086 samples (70.0\%), validation 447 (15.0\%) and test 448 (15.0\%). The stratified split with seed 42 means the test set has 150 Fresh, 148 Rotten and 150 Formalin-Mixed samples, so no class dominates the final results. Everything that is learned from data (the network weights, the minimum and maximum of the scaler and the mean, covariance and threshold of the Mahalanobis gate) is estimated on the training block alone, which keeps the 448 test samples completely unseen.
+
+\begin{table}[!t]
+\centering
+\caption{Data partition}
+\label{tab:3.3}
+\footnotesize
+\begin{tabular}{llll}
+\hline
+Subset & Samples & Share & Use \\
+\hline
+Training & 2,086 & 70\% & Fit network, scaler and anomaly statistics \\
+Validation & 447 & 15\% & Monitor training \\
+Test & 448 & 15\% & Final evaluation \\
+\hline
+\end{tabular}
+\end{table}
+\subsection{Visual Feature Extraction}
+\label{sec:3.5}
+
+Fig.~\ref{fig:3.6} shows the image preprocessing steps for one example sample per class. Each image is decoded to RGB, resized to 224$\times$224 pixels and then rescaled by the MobileNetV2 preprocessing function (x/127.5 $-$ 1) so that the pixel values lie in [$-$1, 1]. The histograms are computed from the example images as displayed in Fig.~\ref{fig:3.3}.
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=\columnwidth]{imgs/fig36.png}
+\caption{Image preprocessing steps for one example sample per class}
+\label{fig:3.6}
+\end{figure}
+
+In Fig.~\ref{fig:3.6} the Fresh example has an almost white background, so its histogram has one tall spike at 255 and very little elsewhere. The Rotten and Formalin-Mixed examples have a grey or purple-grey background and a darker brown fruit, so most of their pixels lie between about 130 and 210 with a smaller spike at 255 and a tail of dark pixels below 100. The right-hand column shows the same shapes after the rescaling: nothing changes except the range, 255 becomes 1.0, 127.5 becomes 0 and 0 becomes $-$1.0. Resizing to 224$\times$224 stretches each photograph to a square, which is what the pretrained backbone expects. These colour and background differences are part of what the visual vector Fv picks up.
+
+Fig.~\ref{fig:3.7} shows the feature extraction step. The preprocessed image passes through the frozen MobileNetV2 with its classification layer removed, which gives a 7$\times$7$\times$1280 feature map; global average pooling reduces this to the 1,280-dimensional visual vector Fv. The first five entries and the norm of Fv are listed for the three example samples.
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=\columnwidth]{imgs/fig37.png}
+\caption{Visual feature extraction with the frozen MobileNetV2 backbone}
+\label{fig:3.7}
+\end{figure}
+
+In Fig.~\ref{fig:3.7} the frozen MobileNetV2 turns every preprocessed image into 1,280 numbers. The table lists the first five entries for the three example samples; the values are non-negative and sparse (for example the Rotten sample has an entry of 0.000 at the precision shown), and the vector length (norm) is 24.66 for Fresh, 25.01 for Rotten and 26.52 for Formalin-Mixed. The three vectors are clearly different from each other even though the backbone was never trained on litchi images. Because the backbone is frozen, all 2,981 vectors were computed once and cached as a 2,981 $\times$ 1,280 array, so training the fusion network only needed this array and not the images.
+
+Each image is decoded, resized to 224x224 and normalised using the MobileNetV2 preprocessing function.The backbone is MobileNetV2 with ImageNet weights, the classification layer stripped away and global average pooling applied. The backbone is frozen so the visual branch of the experiment is simply a fixed feature map from image to a 1280 dimensional vector Fv. As the backbone is not trained the vectors are computed once for all 2,981 images and cached which keeps the training of the fusion head very fast. Fig.~\ref{fig:3.8} is a 2d PCA projection of the 1280 dimensional visual vectors. The three classes are in very distinct regions with some overlap between the Fresh and Formalin-Mixed samples.
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=\columnwidth]{imgs/fig38.png}
+\caption{PCA projection of the MobileNetV2 visual vectors Fv, with the example samples marked}
+\label{fig:3.8}
+\end{figure}
+
+Fig.~\ref{fig:3.8} shows the 1280 dimensional visual vectors projected down to just two dimensions for the purposes of display only; the network itself makes use of all 1,280 dimensions. The rotten samples (red) form a cluster in the upper right, the fresh samples (green) are in the lower region and the formalin-mixed samples (orange) are in the upper left. The fresh and formalin-mixed clusters overlap in the region where their domains meet. Two of the components contain only a fraction of the variance so the degree of overlap in the plot is just a visual cue and not an indication of how well separated the classes are in the full feature space.
+
+\subsection{Telemetry Conditioning}
+\label{sec:3.6}
+
+The seven sensor channels are conditioned one at a time. The rows of the CSV file are treated as a measurement sequence in dataset order. Three operations are performed in sequence.
+
+Fig.~\ref{fig:3.9} follows one reading, the formaldehyde channel of the Formalin-Mixed example (row 2127), through the conditioning chain: the raw value 3.381 becomes 3.865 after the moving average, 3.523 after the adaptive Kalman filter and 3.472 after the baseline of 0.052 is subtracted (values rounded). Min--max scaling then maps it into [0, 1]. The lower panels give the baseline of each channel and the effect of the moving average on four consecutive rows.
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=\columnwidth]{imgs/fig39.png}
+\caption{Telemetry conditioning chain with a worked example}
+\label{fig:3.9}
+\end{figure}
+
+In Fig.~\ref{fig:3.9} the formaldehyde reading of the Formalin-Mixed example, 3.381, is first averaged with its neighbours to 3.865. The adaptive Kalman filter then brings it to 3.523 and removing the channel baseline of 0.052 leaves 3.472. The small bar chart shows why the first step is needed: the four raw readings of rows 2127 to 2130 jump between 2.757 and 4.479, whereas the moving average values stay between 3.531 and 4.028. The baseline table shows that the baselines are Fresh-level readings (for example 298.641 for CO2 and 0.052 for formaldehyde, close to the Fresh class means of 298.78 and 0.05), which is why the conditioned gas channels are close to zero for Fresh fruit and rise for Rotten and Formalin-Mixed fruit.
+
+\subsubsection{Moving average}
+
+A centred window of width w = 7 is applied to each channel, with the first and last values simply copied over to the edges to maintain the sequence length (Equation~\eqref{eq:3.1}).
+
+\begin{equation}
+\tilde{x}_t = \frac{1}{7}\sum_{i=-3}^{3} x_{t+i}
+\label{eq:3.1}
+\end{equation}
+
+\subsubsection{Innovation-adaptive Kalman filter}
+
+Each smoothed channel z is filtered with a scalar Kalman filter whose state m is the underlying signal level. The prediction step involves a small amount of process noise q (Equation~\eqref{eq:3.2}) which is added to the error covariance. The innovation is the difference between the new measurement and the previous estimate and the measurement noise r is scaled by the mean absolute innovation over the last ten samples relative to the magnitude of the measurement (Equation~\eqref{eq:3.3}). The gain, state update and covariance update are then given by Equation~\eqref{eq:3.4}. The filter is initialised with the first measurement and P = 1, q = 10$^{-}$$^4$, r$_0$ = 0.1 and $\varepsilon$ = 10$^{-}$$^9$.
+
+\begin{equation}
+P_t^{-} = P_{t-1} + q
+\label{eq:3.2}
+\end{equation}
+
+\begin{equation}
+\nu_t = z_t - m_{t-1}, \quad r_t = r_0\!\left(1 + \frac{(1/10)\sum_{j=0}^{9}\lvert\nu_{t-j}\rvert}{\lvert z_t\rvert + \varepsilon}\right)
+\label{eq:3.3}
+\end{equation}
+
+\begin{equation}
+K_t = \frac{P_t^{-}}{P_t^{-} + r_t}, \quad m_t = m_{t-1} + K_t\nu_t, \quad P_t = (1 - K_t)\,P_t^{-}
+\label{eq:3.4}
+\end{equation}
+
+\subsubsection{Baseline tracking}
+
+The median of the first 100 filtered values of each channel is subtracted so that the model sees the deviations from the sensor's initial operating level (Equation~\eqref{eq:3.5}).
+
+\begin{equation}
+s_t = m_t - \operatorname{median}(m_1, \ldots, m_{100})
+\label{eq:3.5}
+\end{equation}
+
+The conditioned channels are then scaled to [0,1] via min--max scaling with the min and max being calculated on the training rows only and then applied (with clipping) to all rows (Equation~\eqref{eq:3.6}). This ensures that no test statistic has any influence on the scaler. Cross-sensitivity compensation for humidity and temperature (which would normally be part of the methodology) wasn't possible to implement as the published CSV doesn't contain those columns.
+
+\begin{equation}
+s'_t = \operatorname{clip}\!\left(\frac{s_t - s_{\min}^{\mathrm{train}}}{s_{\max}^{\mathrm{train}} - s_{\min}^{\mathrm{train}}},\, 0,\, 1\right)
+\label{eq:3.6}
+\end{equation}
+
+Fig.~\ref{fig:3.10} shows the raw signal, the moving average and the adaptive Kalman estimate around one example row of each class. The Kalman estimate is considerably smoother than the moving average and takes about 100 rows to converge from its initial value. Fig.~\ref{fig:3.12} gives the class means of the scaled channels: ethanol and CO2 are high only for the Rotten class (0.90 and 0.91), formaldehyde is high only for the Formalin-Mixed class (0.91) and moisture, firmness, pH and TSS are high for Fresh and Formalin-Mixed and low (around 0.07) for Rotten.
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=\columnwidth]{imgs/fig310.png}
+\caption{Raw signal, 7-point moving average and adaptive Kalman estimate around one example row of each class}
+\label{fig:3.10}
+\end{figure}
+
+Fig.~\ref{fig:3.10} shows one example row of each class (dashed vertical line) with the raw reading (grey), the 7 point moving average (blue) and the adaptive Kalman estimate (red). The raw readings vary wildly from row to row, the moving average has a smoothing effect and the Kalman estimate is a very slowly varying level. In the CO2 and formaldehyde panels the estimate starts well below the readings and takes around 100 rows to get up to speed as the filter carries its state over from the rows prior to the one we're looking at in the file (i.e. the rows from the previous class). This carry-over is a direct result of the filter being applied along the whole file in dataset order and is discussed as a limitation in Section~\ref{sec:4.9}.
+
+Fig.~\ref{fig:3.11} shows the min--max scaling step. The minimum and maximum of every conditioned channel are taken from the training rows only (table at the top) and applied, with clipping, to all rows. The bar chart gives the scaled values of the three selected test samples, which form the telemetry part of the joint vector in Fig.~\ref{fig:3.13}.
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=\columnwidth]{imgs/fig311.png}
+\caption{Min--max scaling step with training-set statistics and example values}
+\label{fig:3.11}
+\end{figure}
+
+In Fig.~\ref{fig:3.11} the training minimum and maximum are negative for most channels (for example $-$14.73 to 0.45 for moisture) because the channels are already expressed relative to the baseline. After scaling, the Fresh sample is high on moisture, firmness, pH and TSS (0.929, 0.773, 0.886, 0.953) and close to zero on the three gas channels. The Rotten sample is the opposite, with low values on the first four channels (0.057 to 0.075) and high ethanol and CO2 (0.868 and 0.920). The Formalin-Mixed sample looks like a Fresh fruit on the first four channels (0.905 to 0.963) but has a formaldehyde value of 0.941, which is the signature the anomaly gate looks for. These are the same seven values that form the last part of the joint vector.
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=\columnwidth]{imgs/fig312.png}
+\caption{Mean min--max scaled telemetry per class}
+\label{fig:3.12}
+\end{figure}
+
+Fig.~\ref{fig:3.12} gives each class a numerical signature on the scaled channels. Fresh fruit is high on moisture, firmness, pH and TSS (0.78 to 0.95) and near zero on the three gas channels. Rotten fruit is low on the physicochemical channels (0.07 to 0.08) and high on ethanol and CO2 (0.90 and 0.91). Formalin-mixed fruit has the physicochemical profile of fresh fruit (0.89 to 0.94) plus a high formaldehyde value (0.91) and a slightly elevated ethanol and CO2 (0.15 and 0.11). The formaldehyde channel is therefore the only one in which Formalin-mixed is markedly different from Fresh, which is the property that the chemical masking rule exploits.
+
+\subsection{Hybrid Late-Fusion Network}
+\label{sec:3.7}
+
+Fig.~\ref{fig:3.13} shows the joint vector for one example sample from each class; the final seven entries (shaded in the figure) are the scaled telemetry channels.
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=\columnwidth]{imgs/fig313.png}
+\caption{Joint vector [Fv | s'] of one example sample per class; the shaded band marks the seven telemetry entries}
+\label{fig:3.13}
+\end{figure}
+
+Fig.~\ref{fig:3.13} plots the 1,287 entries of the joint vector for one example sample of each class. The first 1,280 entries are the MobileNetV2 features (non-negative and quite spiky, with the vast majority of values below about 3). The final 7 entries in the grey band at the far right are the telemetry channels, scaled to [0,1]. Telemetry therefore constitutes only 7 of the 1,287 inputs and this is the reason for the separate dense branch for the sensor portion in the network of Section~\ref{sec:3.8} rather than a simple concatenation (Section~\ref{sec:2.5}). The network (see Fig.~\ref{fig:3.14}) takes the 1,287 dimensional joint vector [Fv | s'] and splits it into the visual portion (1,280 dimensions) and the sensor portion (7 dimensions). The visual branch is a dense layer of 256 ReLU units, followed by dropout with rate 0.2 \cite{srivastava2014} and a further dense layer of 64 ReLU units. The sensor branch is a single dense layer of 64 ReLU units. The two 64 dimensional outputs from the visual and sensor branches are then combined via element-wise addition (the late fusion step), passed through a further dense layer of 64 units with dropout 0.2 and finally mapped via a single sigmoid unit which is scaled by 100 to produce the freshness index (Equation~\eqref{eq:3.7}). The model has 349,121 trainable parameters; a layer by layer breakdown is provided in Appendix A.
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=\columnwidth]{imgs/fig314.png}
+\caption{Architecture of the hybrid late-fusion network}
+\label{fig:3.14}
+\end{figure}
+
+Fig.~\ref{fig:3.14} is the network for Equation~\eqref{eq:3.7}. The 1287 dimensional input is split into the 1,280 visual and the 7 telemetry entries. The visual branch (blue) has two dense layers with dropout in between, the telemetry branch (orange) has a single dense layer. Both branches terminate in 64 units so the two representations can be added element-wise (green) prior to a further dense layer and a sigmoid output which is then rescaled to the 0--100 range. The vast majority of the 349,121 parameters (344,384 or 98.6\%) are in the visual branch, the telemetry branch has just 512.
+
+\begin{equation}
+\hat{y} = 100 \cdot \sigma\!\left(g_v(\mathbf{F}_v) + h_s(\mathbf{s}')\right)
+\label{eq:3.7}
+\end{equation}
+
+The network is trained using the mean squared error (Equation~\eqref{eq:3.8}) with the Adam optimiser \cite{kingma2015} at a learning rate of 10$^{-}$$^3$, a batch size of 128 and for 60 epochs. The mean absolute error is monitored as a metric. The model that is saved is the one at the end of the 60th epoch. No early stopping or checkpointing was performed. The settings are listed in Table~\ref{tab:3.4}.
+
+\begin{equation}
+L = \frac{1}{N}\sum_{i=1}^{N}\left(\hat{y}_i - y_i\right)^2
+\label{eq:3.8}
+\end{equation}
+
+\begin{table}[!t]
+\centering
+\caption{Training configuration}
+\label{tab:3.4}
+\footnotesize
+\begin{tabular}{p{1.8cm}p{4.6cm}}
+\hline
+Setting & Value \\
+\hline
+Input & 1,287-d joint vector (1,280 visual + 7 telemetry) \\
+Output & Freshness index (0--100) \\
+Loss / metric & MSE / MAE \\
+Optimiser & Adam, learning rate 0.001 \\
+Batch size / epochs & 128 / 60 \\
+Regularisation & Dropout 0.2 (two layers) \\
+Random seed & 42 \\
+Trainable parameters & 349,121 \\
+\hline
+\end{tabular}
+\end{table}
+\subsection{Mahalanobis Anomaly Module}
+\label{sec:3.8}
+
+The anomaly module looks for fruit where the look of the fruit is at odds with its chemistry. For each sample the 4d vector z = [\^{y}, s'ethanol, s'CO2, s'formaldehyde] is formed from the predicted freshness index and the three scaled gas channels. The mean mu and covariance sigma are estimated from the training samples of the Fresh class only and a small ridge of 10\textasciicircum{}-6 I is added to sigma for numerical stability. It's fitted twice, once on the scores of the float32 model (the reference) and once on the scores of the int8 model (the deployed one); the results in Section~ef{sec:ch4} are from the deployed int8 path. The squared Mahalanobis distance of a sample from the Fresh distribution is as per Equation~\eqref{eq:3.9}.
+
+\begin{equation}
+D^2(\mathbf{z}) = (\mathbf{z} - \boldsymbol{\mu})^{\mathsf{T}}\,\boldsymbol{\Sigma}^{-1}(\mathbf{z} - \boldsymbol{\mu})
+\label{eq:3.9}
+\end{equation}
+
+The decision threshold tau is the empirical 99th percentile of the squared distances of the training Fresh samples themselves (Equation~\eqref{eq:3.10}) so that by construction approximately 1\% of the training Fresh samples would be flagged.
+
+\begin{equation}
+\tau = Q_{0.99}\!\left(\left\{D^2(\mathbf{z}_i) : i \in \text{train-Fresh}\right\}\right)
+\label{eq:3.10}
+\end{equation}
+
+Fig.~\ref{fig:3.15} summarises the four steps of the anomaly module: building the vector z, fitting the Fresh-state mean and covariance on training Fresh samples, computing the squared distance and setting the threshold. The lower panel shows the squared distances of the three example samples, 1.07 for the Fresh sample against 251,540.19 for the Rotten and 719,348.49 for the Formalin-Mixed sample, relative to $\tau$ = 17.64.
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=\columnwidth]{imgs/fig315.png}
+\caption{Mahalanobis module procedure with worked distances}
+\label{fig:3.15}
+\end{figure}
+
+In Fig.~\ref{fig:3.15} the mean of the Fresh state estimated from the training Fresh samples is $\mu$ = [96.466, 0.009, 0.016, 0.003] and the threshold is $\tau$ = 17.64 for the int8 model (17.70 for the float32 model). The Fresh example is at D$^2$ = 1.07, well below the threshold, whereas the Rotten example is at 251,540.19 and the Formalin-Mixed example at 719,348.49, many orders of magnitude above it. On the test set the gate raised 0 alerts for the 150 Fresh and the 148 Rotten samples and 144 alerts for the 150 Formalin-Mixed samples, identically for the int8 and the float32 model. A Rotten sample is also far from the Fresh state but is not raised as a masking alert because its freshness index is below 70 and it is already classified as Rotten.
+
+\subsection{Decision Logic}
+\label{sec:3.9}
+
+A chemical masking alert is triggered when all of the following are true: the freshness index is >=70 (i.e. the fruit looks OK), the scaled formaldehyde channel is >0.5 and the squared Mahalanobis distance is >tau (Equation~\eqref{eq:3.11}). A sample that triggers the alert is classified as Formalin-Mixed. Otherwise it is classified as Fresh if the index is >=70 and Rotten if it is <70.
+
+\begin{equation}
+\text{alert} = [\hat{y} \geq 70] \wedge [s'_{\text{formaldehyde}} > 0.5] \wedge \left[D^2(\mathbf{z}) > \tau\right]
+\label{eq:3.11}
+\end{equation}
+
+Fig.~\ref{fig:3.16} shows the decision logic as a flow chart. A sample with an index below 70 is Rotten; a sample at or above 70 is Fresh unless both the formaldehyde condition and the distance condition hold, in which case the chemical-masking alert classes it as Formalin-Mixed.
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=\columnwidth]{imgs/fig316.png}
+\caption{Flow chart of the final decision logic}
+\label{fig:3.16}
+\end{figure}
+
+In Fig.~\ref{fig:3.16} the three example samples take the three different exits. The Fresh sample (\^{y} = 96.88, formaldehyde 0.003) passes the first test and fails the second, so it is Fresh. The Rotten sample (\^{y} = 5.38) fails the first test and is Rotten. The Formalin-Mixed sample (\^{y} = 73.04) passes the first test, has a scaled formaldehyde of 0.941 and a distance of 719,348.49, so it passes all three tests and is flagged as Formalin-Mixed even though its index of 73.04 alone would have made it look fresh. The six Formalin-Mixed test samples that were missed (three classed as Fresh and three as Rotten) are the ones that fail the first test (index below 70) or the second (formaldehyde condition), which is consistent with Fig.~\ref{fig:4.5}.
+
+\subsection{Post-Training Quantisation}
+\label{sec:3.10}
+
+The trained network was exported as a TensorFlow SavedModel and converted to a TensorFlow Lite flatbuffer with full 8-bit integer quantisation (built-in integer operators only, int8 input and int8 output) and 300 training samples as the representative dataset for calibration \cite{jacob2018}. The quantised values q are related to the real values x via a scale S and a zero point Z (Equation~\eqref{eq:3.12}). At inference time the input vector is quantised using the input scale and zero point reported by the interpreter and the output is dequantised using the output parameters. For the converted model these are a scale of 0.01671 and a zero point of $-$128 at the input and a scale of 0.38444 and a zero point of $-$128 at the output.
+
+\begin{equation}
+q = \operatorname{round}(x/S + Z), \quad x \approx S\,(q - Z)
+\label{eq:3.12}
+\end{equation}
+
+Fig.~\ref{fig:3.17} shows the quantisation workflow: the trained Keras model is exported as a SavedModel, converted with full-integer post-training quantisation using 300 training samples for calibration, and the resulting int8 flatbuffer is run by the TensorFlow Lite interpreter.
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=\columnwidth]{imgs/fig317.png}
+\caption{Post-training 8-bit quantisation workflow}
+\label{fig:3.17}
+\end{figure}
+
+Fig.~\ref{fig:3.17} shows the actual numbers of the conversion. The Keras model of 4,141.7 KB becomes an int8 file of 357.9 KB, which is 11.6 times smaller. The input is quantised with a scale of 0.01671 and a zero point of $-$128 and the output is converted back with a scale of 0.38444 and a zero point of $-$128. For the three example samples the int8 outputs 124, $-$114 and 62 are converted by x = 0.38444 $\times$ (q + 128) to freshness indices of 96.88, 5.38 and 73.04, which are within 0.07 of the float32 values (96.81, 5.43 and 73.03). On the test set the mean absolute difference between int8 and float32 is 0.173 index points.
+
+\subsection{Evaluation Metrics}
+\label{sec:3.11}
+
+Regression quality is assessed via the mean absolute error (MAE) between predicted and reference index on the test set, both overall and per class. The three class decision is assessed via the confusion matrix, overall accuracy and per-class precision, recall and F1 score (with macro averages). For the masking alert, recall is the proportion of Formalin-Mixed samples that are flagged and precision is the proportion of alerts that are actually Formalin-Mixed. Quantisation is assessed by file size, the absolute difference between the float32 and int8 freshness indices on the full test set, the proportion of test samples for which the float32 and int8 indices differ by at most one index point and the full pipeline confusion matrix of the int8 model. Inference time is the mean time per sample of the TensorFlow Lite interpreter on the notebook CPU (batch size 1).
+
+\subsection{Implementation Environment}
+\label{sec:3.12}
+
+All the experiments were run in a Kaggle notebook using Python, TensorFlow and Keras \cite{abadi2016}, NumPy \cite{harris2020}, pandas, scikit-learn \cite{pedregosa2011} and Matplotlib for the figures. The random seed was set to 42 for both NumPy and TensorFlow. The figures in Section~ef{sec:ch4} are all exported from the notebook (i.e. from the trained model, the cached features and the saved split indices). Figures 3.3A, 3.12, 4.2 and 4.7 are re-plotted from the numbers reported in the text, as are the step figures 3.5, 3.6, 3.9, 3.11, 4.6 and 4.8, which use the values printed by the notebook (the histograms in Fig.~\ref{fig:3.6} are computed from the example images as displayed). The curves in Fig.~\ref{fig:4.1} are redrawn from the training log. Figures 3.1, 3.2, 3.7, 3.14, 3.15, 3.16, 3.17 and 3.18 are diagrams, and Fig.~\ref{fig:4.10} is cropped from the notebook output.
+
+\subsection{Target Hardware Platform}
+\label{sec:3.13}
+
+The device is intended to be a handheld screening device based on an ESP32-S3 dual core Xtensa microcontroller (with vector instructions to accelerate the quantised neural network arithmetic). The sensing front end is to comprise an OV2640 for surface texture, blemish and colour; a ZE08-CH2O electrochemical formaldehyde module read over UART; a BME680 environmental sensor array (volatile compounds, humidity, pressure and temperature) and an MLX90614 non-contact infrared thermometer (the latter two over I2C). Power is from a 3.7v 2000mah Li-Po cell with a TP4056 charging module and it uses deep sleep duty cycling. It reports to a Flutter mobile app via BLE. This thesis does not assess that hardware at all. It simply validates the software layers on the channels that the LADD benchmark provides. Two outcomes arise from this. Firstly, the ethanol and CO$_2$ channels of the benchmark are not derived from a dedicated ethanol or CO$_2$ sensor as would be the case in the planned platform. The gas signature statistics would therefore have to be re-calibrated, or the model retrained, on telemetry from the actual sensors. Secondly, as the platform incorporates humidity and temperature sensing, the cross-sensitivity compensation which was not possible with the benchmark (Section~\ref{sec:3.7}) can now be applied to the device.
+
+Fig.~\ref{fig:3.18} is a block diagram of the intended handheld device described above: four sensing modules feed the ESP32-S3, which runs the int8 model and the Mahalanobis gate and reports the result to the mobile application over BLE. The hardware was not built or evaluated in this thesis.
+
+\begin{figure*}[!t]
+\centering
+\includegraphics[width=\textwidth]{imgs/fig318.png}
+\caption{Block diagram of the target handheld device (design only)}
+\label{fig:3.18}
+\end{figure*}
+
+Fig.~\ref{fig:3.18} is the intended hardware of Section~\ref{sec:3.14} drawn as a block diagram: the camera supplies the image for the visual branch, the formaldehyde module, the BME680 and the infrared thermometer supply telemetry, and the ESP32-S3 runs the int8 model and the Mahalanobis gate and sends the class to the Flutter application over BLE. It is a design only. All the results in this thesis come from the LADD benchmark files, and the 0.045 ms latency was measured with the TensorFlow Lite interpreter on the notebook CPU, not on an ESP32-S3.
+
+\subsection{Summary}
+\label{sec:3.14}
+
+The pipeline takes a camera image and the 7 telemetry channels and turns it into a freshness index and a three way decision. There's an explicit anomaly gate for chemical masking and an 8 bit deployable head. Section~ef{sec:ch4} details the performance and how far the results can be trusted.
+
+\section{Results and Discussion}
+\label{sec:ch4}
+
+4.1  Introduction
+
+This chapter reports the results from the 448-sample test set in the order of the research questions, followed by a discussion of what the results do and don't show. The figures are in colour with Fresh in green, Rotten in red and Formalin-Mixed in orange wherever classes are plotted.
+
+\subsection{Training Behaviour}
+\label{sec:4.1}
+
+Fig.~\ref{fig:4.1} shows the loss and MAE curves over the 60 training epochs (the notebook log only lists every fifth epoch, the full per-epoch values are in the training log file). The first epoch starts at a training loss of 387.1 (MAE 13.9) and a validation loss of 98.7 (MAE 6.9) and both drop steeply in the first 10 epochs. Of the logged epochs the lowest validation loss is 18.76 at epoch 30 (validation MAE is also at its lowest at 3.42) and from about epoch 20 onwards the validation MAE stays fairly stable between about 3.4 and 3.6. The training loss continues to fall all the way to 12.77 at epoch 60 (MAE 2.76) whilst the validation loss fluctuates between about 18.8 and 22.2 in the logged epochs and ends at 19.54 (MAE 3.43). The divergence is a very slight case of overfitting, which is to be expected with a head of 349,121 parameters trained on 2,086 samples. The model saved is the one from epoch 60 and its validation MAE is within 0.01 of the best logged value so for this run the absence of early stopping or best epoch checkpointing is pretty much costless (though of course you'd still want to do a checkpoint).
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=\columnwidth]{imgs/fig41.png}
+\caption{Training and validation curves: A loss, B MAE}
+\label{fig:4.1}
+\end{figure}
+
+In Fig.~\ref{fig:4.1} the solid blue line is the training value and the dashed red line is the validation value. Panel A is the mean squared error on a log scale and panel B is the mean absolute error. Validation starts below training in the first few epochs as the training value is averaged over an epoch during which the weights are still improving rapidly and dropout is on. After about 20 epochs the validation curves level off whilst the training curves continue to fall slowly so the gap between them increases.
+
+\subsection{Freshness Index Regression}
+\label{sec:4.2}
+
+Table~\ref{tab:4.1} shows the test set regression results. The overall MAE is 3.38 index points (on a 0--100 scale). The Fresh class has the lowest error (2.19), the Formalin-Mixed class 3.87 and the Rotten class 4.10. The class means of the predictions follow the class means of the reference index very closely (Fig.~\ref{fig:4.2}) so the network has clearly learned to place each sample in the correct band.
+
+\begin{table}[!t]
+\centering
+\caption{Freshness index regression on the test set}
+\label{tab:4.1}
+\footnotesize
+\begin{tabular}{lllll}
+\hline
+Class & n & Reference mean & Predicted mean & MAE \\
+\hline
+Fresh & 150 & 95.4 & 96.2 & 2.19 \\
+Rotten & 148 & 10.0 & 9.0 & 4.10 \\
+Formalin-Mixed & 150 & 76.8 & 77.0 & 3.87 \\
+Overall & 448 & -- & -- & 3.38 \\
+\hline
+\end{tabular}
+\end{table}
+\begin{figure}[!t]
+\centering
+\includegraphics[width=\columnwidth]{imgs/fig42.png}
+\caption{Mean reference and predicted freshness index per class}
+\label{fig:4.2}
+\end{figure}
+
+Fig.~\ref{fig:4.2} shows the mean reference index (blue) compared to the mean predicted index (orange) for each class on the test set; the number above each pair is the MAE for that class. The predicted means are all within 1.0 index point of the reference means (Fresh +0.8, Rotten $-$1.0, Formalin-Mixed +0.2) so there is no systematic offset for any of the classes. The error is largest for the Rotten class (4.10) whose reference band is the widest (16 points) and smallest for the Fresh class (2.19) whose band is the narrowest (7 points). These numbers have to be viewed in the context of the target construction. The reference index within each class is a uniform random draw which is independent of the image and the sensor values. The best that a model could do on the basis of class information alone would be to predict the midpoint of the class band. For a uniform distribution over a band of width W the expected absolute error of a midpoint prediction is W/4. That's 1.75 for the Fresh band (width 7), 4.00 for the Rotten band (width 16) and 3.50 for the Formalin band (width 14). Weighted by the test set class sizes this gives an expected floor of about 3.08 points. The measured MAE of 3.38 is therefore very close to, but a little above, what a perfect class midpoint predictor would achieve. The practical interpretation is that the network has recovered the class level structure of the index to a very high degree, but that the index contains no further information which is learnable. The MAE is therefore a measure of band recovery and should not be taken as a measure of precision in predicting actual freshness.
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=\columnwidth]{imgs/fig43.png}
+\caption{Predicted versus reference freshness index on the test set}
+\label{fig:4.3}
+\end{figure}
+
+Fig.~\ref{fig:4.3} has one point for each test sample (reference index on the x axis, predicted index on the y axis), the dashed line being the line of perfect agreement and the dotted horizontal line the decision threshold of 70. The points form three well defined clusters (one per class) and they do not follow the diagonal within each cluster which confirms that the network is recovering the class band but not the random value within the band (Section~\ref{sec:3.4}). Three of the Formalin-Mixed samples fall below the threshold (predicted indices of around 55, 62 and 67) and these are the three samples which are labelled Rotten in Section~\ref{sec:4.6}.
+
+\subsection{Effect of Telemetry Conditioning}
+\label{sec:4.3}
+
+Fig.~\ref{fig:4.4} compares the raw and conditioned traces for the ethanol, CO2 and formaldehyde channels over the first 1,200 rows (after the moving average, adaptive Kalman filter and baseline subtraction of Section~\ref{sec:3.7}). Two things are apparent. Firstly, the conditioned traces are considerably smoother than the raw ones and are close to zero (they are expressed relative to baseline). Secondly and more importantly for the evaluation, the raw traces are essentially flat at a low level for the first \textasciitilde{}1000 rows and then step up to a much higher level (ethanol to around 10 ppm, CO2 to around 1000 ppm). This shows that the rows of the CSV are grouped by class with the Fresh class rows coming first. The filtered traces follow the step with a lag of a few hundred samples (the filter carries its state from row to row). Two points are made in Section~\ref{sec:4.9}: the baseline taken from the first 100 rows is a Fresh class level and the conditioned value of any given row is a function of its neighbours in the file rather than just that sample. The ablation of this stage (i.e. how much the downstream accuracy depends on it) was not performed in this study and is listed as future work..
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=\columnwidth]{imgs/fig44.png}
+\caption{Raw and conditioned gas telemetry for the first 1,200 rows}
+\label{fig:4.4}
+\end{figure}
+
+Fig.~\ref{fig:4.4} shows the first 1,200 rows of the ethanol, CO2 and formaldehyde channels in dataset order. The grey line is the raw reading and the dark line is the result of the moving average, the Kalman filter and baseline subtraction. The readings are all in the Fresh class up to about row 1000 and are low. At row 1,000 the Rotten class starts and the ethanol and CO2 readings go through the roof. The conditioned trace is smooth and starts at zero as the baseline of the first 100 rows has been subtracted and it only gradually follows the jump, reaching a plateau after some 100- 200 rows. The filter maintains its state from row to row so the first few rows of a new class are all under estimated (this is the effect described in Section~\ref{sec:4.9}).
+
+\subsection{Mahalanobis Anomaly Gate}
+\label{sec:4.4}
+
+The empirical 99th percentile of the squared Mahalanobis distance of the training Fresh samples (i.e. the alert threshold) is $\tau$ = 17.64 for the deployed int8 model (17.70 for the float32 model). For comparison, if the 4d vector were multivariate Gaussian the 99th percentile of D$^2$ would be the corresponding chi-square quantile of 13.28. The observed threshold is approximately 33\% higher which is consistent with the training Fresh samples having a heavier tail than a Gaussian distribution and thus justifies the use of the empirical quantile rather than the parametric one. Fig.~\ref{fig:4.5} shows the distance distributions of the Fresh, Rotten and Formalin-Mixed test samples on a log scale with the threshold indicated.
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=\columnwidth]{imgs/fig45.png}
+\caption{Mahalanobis distance distributions and alert threshold}
+\label{fig:4.5}
+\end{figure}
+
+Fig.~\ref{fig:4.5} is the squared Mahalanobis distance of the test samples from the Fresh distribution on a log scale, with the dashed line at the threshold $\tau$ = 17.64. The Fresh samples (green) are all clustered at very small distances, the vast majority below 10 and only a very small number above the threshold. The Rotten (red) and Formalin-Mixed (orange) samples are all many orders of magnitude further out. The distance on its own therefore cleanly separates the Fresh class from both the Rotten and the Formalin-Mixed. It doesn't however distinguish between Rotten and Formalin-Mixed which is achieved by the other two conditions in the alert rule (index >= 70 and scaled formaldehyde > 0.5). As almost all of the Formalin-Mixed samples are well beyond the threshold the distance test is not what is limiting the recall to 96.0\%. The samples that are being missed are accounted for by the other two conditions. Table~\ref{tab:4.2} shows the alert counts. The gate produced 144 alerts on the 150 Formalin-Mixed test samples (recall 96.0\%) again for both the int8 and the float32 model, and zero on the 150 Fresh and the 148 Rotten samples so precision is 100\%. Using a Wilson interval for a binomial proportion the 95\% CI for the recall is approximately 91.5\% to 98.2\% which is wide enough that you shouldn't go too far in interpreting the difference between 96\% and 98\% with only 150 positives.
+
+\begin{table}[!t]
+\centering
+\caption{Chemical-masking alerts on the test set}
+\label{tab:4.2}
+\footnotesize
+\begin{tabular}{llll}
+\hline
+True class & Samples & Alerts & No alert \\
+\hline
+Fresh & 150 & 0 & 150 \\
+Rotten & 148 & 0 & 148 \\
+Formalin-Mixed & 150 & 144 & 6 \\
+\hline
+\end{tabular}
+\end{table}
+\subsection{End-to-End Three-Class Performance}
+\label{sec:4.5}
+
+Application of the decision logic from Section~\ref{sec:3.10} gives the confusion matrix in Fig.~\ref{fig:4.7}. All 150 Fresh and all 148 Rotten samples are correctly classified so the Fresh vs Rotten decision at the index threshold of 70 is correct for 298 of 298 samples. 6 Formalin-Mixed samples are misclassified: 3 are classified as Fresh (the freshness index is at least 70 and no alert is triggered) and 3 are classified as Rotten (their predicted index is below 70 and so an alert is not triggered under the rule in Equation~\eqref{eq:3.11}). The overall accuracy is 442 of 448 (98.7\%) and the confusion matrix for the float32 model is exactly the same as that for the int8 model.
+
+Fig.~\ref{fig:4.6} follows one test sample of each class through the deployed int8 path. The scaled telemetry, the int8 freshness index (with the float32 value in brackets), the squared Mahalanobis distance and the alert flag lead to the final class; all three examples are classified correctly.
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=\columnwidth]{imgs/fig46.png}
+\caption{End-to-end inference on one test sample per class}
+\label{fig:4.6}
+\end{figure}
+
+In Fig.~\ref{fig:4.6} the three samples are the same ones used in Section~ef{sec:ch3}. The Fresh sample has a high index (96.88) and a small distance (1.07), the Rotten sample has a low index (5.38) and no alert, and the Formalin-Mixed sample has an index of 73.04, a large distance (719,348.49) and an alert, so each ends in its own class. The int8 and float32 indices differ by at most 0.07 for these samples. They are single examples picked to show the path through the system; the performance over the whole test set is given by the confusion matrix and the metrics that follow.
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=\columnwidth]{imgs/fig47.png}
+\caption{Full-pipeline confusion matrix on the test set (A, counts; B, recall)}
+\label{fig:4.7}
+\end{figure}
+
+Fig.~\ref{fig:4.7} (A) shows the number of test samples for each pair of true and predicted class, Fig.~\ref{fig:4.7} (B) the same matrix normalised by row so the diagonal entries show the recall for each class. All the off-diagonal entries are in the bottom row (3 Formalin-Mixed samples were labelled as Fresh and 3 as Rotten). The Fresh and Rotten rows have no errors which also means that the alert rule didn't generate any false alert on a Fresh or Rotten sample. The matrix is the same for the float32 and the int8 model. Table~\ref{tab:4.3} gives the per-class precision, recall and F1 score derived from that matrix. The macro-averaged precision, recall and F1 are all 0.987. The errors are all on the class of greatest practical significance (which is also the class for which the evaluation is least certain) as discussed in Section~\ref{sec:4.9}.
+
+Fig.~\ref{fig:4.8} plots the per-class precision, recall and F1-score of Table~\ref{tab:4.3}. Precision is lowest for Fresh and Rotten (0.980) because three Formalin-Mixed samples were assigned to each of these classes, and recall is lowest for Formalin-Mixed (0.960).
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=\columnwidth]{imgs/fig48.png}
+\caption{Per-class precision, recall and F1-score on the test set (int8 pipeline)}
+\label{fig:4.8}
+\end{figure}
+
+In Fig.~\ref{fig:4.8} the Fresh and Rotten classes have a recall of 1.000 (all 150 and all 148 samples found) and a precision of 0.980 (150 of 153 and 148 of 151 predictions are correct), the lost precision being the three Formalin-Mixed samples assigned to each of them. Formalin-Mixed has a precision of 1.000 (there were no false alerts) and a recall of 0.960 (144 of 150). The F1-scores are 0.990, 0.990 and 0.980, giving the macro average of 0.987 in Table~\ref{tab:4.3}. The only errors of the system are therefore missed Formalin-Mixed samples and not fresh fruit wrongly raised as adulterated.
+
+\begin{table}[!t]
+\centering
+\caption{Per-class classification metrics on the test set}
+\label{tab:4.3}
+\footnotesize
+\begin{tabular}{lllll}
+\hline
+Class & Precision & Recall & F1 & Support \\
+\hline
+Fresh & 0.980 & 1.000 & 0.990 & 150 \\
+Rotten & 0.980 & 1.000 & 0.990 & 148 \\
+Formalin-Mixed & 1.000 & 0.960 & 0.980 & 150 \\
+Macro average & 0.987 & 0.987 & 0.987 & 448 \\
+\hline
+\end{tabular}
+\end{table}
+\subsection{Quantisation and Edge Footprint}
+\label{sec:4.6}
+
+The saved Keras archive is 4,141.7 KB and the int8 TensorFlow Lite model is 357.9 KB (Table~\ref{tab:4.4}, Fig.~\ref{fig:4.9}). That's a massive 91.4\% reduction, though the headline figure does a bit of a disservice to the true effect of quantisation as the Keras archive contains more than just the inference weights (it also contains the optimiser state). The more meaningful comparison is to the float32 weights of the 349,121 parameters which take up approximately 1,363.8 kb. The int8 model is 73.8\% smaller than that which is pretty much in line with the factor of four reduction we'd expect from going from 32-bit to 8-bit weights. At 358 KB the model will fit comfortably in the flash of an ESP32-S3 module (though the study didn't actually measure runtime memory, latency or energy on the device).
+
+\begin{table}[!t]
+\centering
+\caption{Model size comparison}
+\label{tab:4.4}
+\footnotesize
+\begin{tabular}{p{2.2cm}ll}
+\hline
+Artefact & Size (KB) & Reduction \\
+\hline
+Keras archive (float32 + optimiser state) & 4,141.7 & baseline \\
+Float32 weights only (349,121 $\times$ 4 bytes) & 1,363.8 & 67.1\% \\
+TFLite int8 & 357.9 & 91.4\% \\
+\hline
+\end{tabular}
+\end{table}
+\begin{figure}[!t]
+\centering
+\includegraphics[width=\columnwidth]{imgs/fig49.png}
+\caption{Model size before and after 8-bit quantisation}
+\label{fig:4.9}
+\end{figure}
+
+Fig.~\ref{fig:4.9} compares the Keras archive (4,141.7 KB) with the int 8 TensorFlow Lite model (357.9 KB). The difference between the bars is of course an overstatement of the effect of quantisation as the archive also contains training information which is not required for inference. The like-for-like comparison with the float32 weights (1,363.8 KB) is in Table~\ref{tab:4.4}. Output fidelity was assessed on the full 448-sample test set by comparing the float32 and int8 freshness indices; Fig.~\ref{fig:4.10} shows their agreement and Fig.~\ref{fig:4.11} the distribution of their difference. The two agree to within one index point for 99.6\% of the samples, with a mean absolute difference of 0.173 points and a maximum difference of 1.50 points. When the Mahalanobis gate and the decision rule are applied to the int8 scores the full pipeline confusion matrix is exactly the same as that of the float32 model (accuracy 98.7\%, masking recall 96.0\%, no false alerts) so quantisation made no difference to any of the decisions on this test set. The 98.7\% accuracy of the quantised pipeline is in excess of the 95\% accuracy target for the quantised model which was set at the proposal stage of this work. The mean inference time of the int8 fusion head was 0.045ms per sample on the notebook CPU with the TensorFlow Lite interpreter at batch size 1. This is a host measurement of the fusion head only and does not include the MobileNetV2 backbone and says nothing at all about latency on the ESP32-S3.
+
+Fig.~\ref{fig:4.10} compares the int8 freshness index with the float32 index for every test sample, coloured by true class. All points lie on the diagonal, which confirms that quantisation changed the index by at most 1.50 points (mean absolute difference 0.173).
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=\columnwidth]{imgs/fig410.png}
+\caption{Agreement between float32 and int8 freshness index on the test set}
+\label{fig:4.10}
+\end{figure}
+
+In Fig.~\ref{fig:4.10} each point is one test sample and the three clusters are the three classes: Rotten at about 4 to 17, Formalin-Mixed at about 55 to 85 and Fresh at about 90 to 98. All points sit on the dashed line of equal values, so the int8 model gives the same index as the float32 model. The mean absolute difference is 0.173 index points, the largest is 1.50 and 99.6\% of the test samples agree within one index point, which is why the 3-class accuracy is 98.7\% for both models.
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=\columnwidth]{imgs/fig411.png}
+\caption{Quantisation error: int8 minus float32 freshness index on the test set}
+\label{fig:4.11}
+\end{figure}
+
+Fig.~\ref{fig:4.11} shows the difference between the int8 and the float32 freshness index for the 448 test samples. The distribution is centred very close to zero and the vast majority of the differences lie between $-$0.5 and +0.5 index points. The mean absolute difference is 0.173 and the maximum is 1.50. That's a very small difference in absolute terms when you compare it to the MAE of 3.38 and the 7 to 16 point width of the class bands. It's consistent with the finding that no three class decision changed as a result of the quantisation.
+
+\subsection{Discussion}
+\label{sec:4.7}
+
+RQ1. The hybrid network recovers the class-conditioned freshness index with an MAE of 3.38 (very close to the 3.08 floor implied by the class midpoint predictor).
+
+RQ2. The Mahalanobis gate catches 144 of the 150 formalin treated samples with no false alarms. The three formalin mixed samples that were flagged as 'Fresh' are precisely the cases where the gate had no effect. The three formalin mixed samples that were flagged as 'Rotten' are the cases where the predicted index was below 70 (the alert rule excludes those).
+
+RQ3. Post-training quantisation brings the model down to 357.9 KB (roughly a quarter of the size of the full float32 weight) and the quantised model is within 1.5 index points of the float32 output (mean 0.17) and makes the exact same three class decisions on the test set.
+
+RQ4. The main threats to validity are the synthetic, class-conditioned index target, the highly separable and uniformly acquired benchmark, preprocessing applied in dataset order, in-sample anomaly statistics with untuned rule constants, a random rather than group-aware split, and the partial edge evaluation (Section~\ref{sec:4.9}). The results are therefore evidence of feasibility on a controlled benchmark, not an estimate of field performance.
+
+A very interesting property of the design is that the gate is dependent on information which the image itself does not contain. The dataset description makes it very clear that formalin treated samples have formaldehyde levels of 2-5ppm which is a very strong chemical signal. The role of the freshness score in the gate is really just to ensure that the fruit looks acceptable. That's the intended behaviour of a masking detector, albeit it does mean that the gate performance is very much dependent on the separability of a single sensor channel.
+
+\subsection{Limitations and Threats to Validity}
+\label{sec:4.8}
+
+Synthetic, class-conditioned target. The reference index is selected at random from within the class bands (Section~\ref{sec:3.4}). The regression task therefore comes down to class recognition plus an irreducible amount of noise (as the comparison with the 3.08 point floor demonstrates). The index should not be presented as a validated measure of shelf life.
+
+High separability of the benchmark. The Fresh and Rotten classes are completely separated. The data is collected under very uniform lighting and background with chemically distinct treatments so it's likely to be easier than field data and hence the results are an upper bound on field performance rather than an estimate of it. The dataset description doesn't say anything about how the sensor readings were actually acquired (what instrument was used, whether the values are per fruit or are class profiles), and the class ranges in Fig.~\ref{fig:3.4} are very sharply defined so the telemetry is to be treated as the given benchmark data rather than as independently verified measurements.
+
+Sequence order preprocessing. The moving average, Kalman filter and baseline are applied along the whole CSV in dataset order (including the rows used for testing later on) with the baseline taken from the first 100 rows. Fig.~\ref{fig:4.4} shows the file is grouped by class so the baseline is a Fresh class level and the filter state is carried across class boundaries which smears out the first few rows of each new class. A deployed device would be filtering its own stream of consecutive readings of one sample so the evaluation setting doesn't really reflect the deployment scenario. Per sample or causal conditioning that doesn't cross sample boundaries would be more appropriate.
+
+In-sample anomaly statistics and untuned rule constants. The mean, covariance and threshold are derived from the freshness scores produced by a network trained on those very same samples. The constants 70 and 0.5 in the alert rule were fixed in advance and neither tuned nor validated on a separate calibration set.
+
+Random rather than group aware split. Images of the same fruit (if any) could end up in both the training and test partitions. The dataset documentation makes no reference to such groups and no duplicate detection was carried out.
+
+Partial edge evaluation. Only the fusion head was quantised. The MobileNetV2 backbone (approx. 2.3 million parameters) runs outside of the quantised artefact and no measurements were taken on an ESP32-S3.
+
+Missing compensation. Humidity and temperature are not in the CSV, so no cross-sensitivity compensation was applied.
+
+\subsection{Summary}
+\label{sec:4.9}
+
+The pipeline hits an MAE of 3.38 index points, 98.7\% three class accuracy and 96.0\% masking recall with no false alerts, using an 8-bit model of 357.9 kb. The headline figures are in line with a very clean, very well separated benchmark and a class conditioned target and the caveats above should be attached to any use of those figures.
+
+\section{Conclusion and Future Work}
+\label{sec:ch5}
+
+\subsection{Introduction}
+\label{sec:5.1}
+
+This chapter summarises the findings and points to ways in which the study could have been improved.
+
+\subsection{Summary of Findings}
+\label{sec:5.2}
+
+The thesis developed and evaluated a multimodal pipeline for litchi freshness estimation and formalin adulteration screening on 2,981 paired image--telemetry samples (20,867 sensor values). A frozen MobileNetV2 provides the visual features, an adaptive Kalman filter conditions the gas telemetry, a late fusion network regresses a freshness index and a Mahalanobis gate, fitted on the fresh samples, raises chemical masking alerts for fruit that is otherwise fresh but has an atypical gas signature. On the 448 sample test set the system achieved an MAE of 3.38 index points, perfectly separated Fresh from Rotten and flagged 144 of the 150 formalin mixed samples for an overall accuracy of 98.7\%. Post training 8 bit quantisation produced a 357.9 KB model (approximately a quarter of the float32 weight size) which made the same full pipeline decisions as the float32 model. The study also demonstrated via analysis of the target construction that the regression error is very close to the floor imposed by the class-conditioned index and it did the same with respect to the limitations which restrict the generality of the results.
+
+\subsection{Future Work}
+\label{sec:5.3}
+
+Replace the synthetic index with measured freshness references (e.g. days since harvest, laboratory quality measurements) so that the regression accuracy has a physical meaning.
+
+Use group-aware training, calibration and test partitions, fit the scaler and anomaly statistics on the training data only using out-of-sample scores, tune the alert thresholds on a held-out calibration set and consider a shrinkage covariance estimator \cite{ledoit2004}.
+
+Make the telemetry conditioning causal and per-sample and run an ablation of each conditioning step.
+
+Export the image feature extractor and the sensor branch as separate integer quantised models and extend the float32 to int8 parity check (which currently covers the fusion head and the decision rule) to the full image to decision chain.
+
+Benchmark latency, memory and energy on an ESP32-S3 with TensorFlow Lite Micro and test with humidity and temperature compensation on field collected data and on additional fruit species.
+
+\subsection{Concluding Remarks}
+\label{sec:5.4}
+
+A camera combined with a gas sensor array and an explicit anomaly gate is a very promising route to screening for adulterated fruit at the point of inspection. The results presented here show that it works on a controlled benchmark and the fusion head is well within a few hundred KB. The next stage is to see how well it works in the field.
+
+\appendices
+
+\section{Hybrid Network Layer Summary}
+\label{app:A}
+
+Table~\ref{tab:A.1} lists the layers of the hybrid network as exported in the Keras model configuration, along with the output shape and number of trainable parameters for each layer.
+
+\begin{table*}[!t]
+\centering
+\caption{Layer summary of the hybrid late-fusion network}
+\label{tab:A.1}
+\begin{tabular}{p{4.5cm}ll}
+\hline
+Layer & Output shape & Parameters \\
+\hline
+Input (joint\_features) & (None, 1287) & 0 \\
+Lambda (slice 1280 / 7) & (None, 1280), (None, 7) & 0 \\
+Dense 256, ReLU (visual) & (None, 256) & 327,936 \\
+Dropout 0.2 & (None, 256) & 0 \\
+Dense 64, ReLU (visual) & (None, 64) & 16,448 \\
+Dense 64, ReLU (sensor) & (None, 64) & 512 \\
+Add (late\_fusion) & (None, 64) & 0 \\
+Dense 64, ReLU & (None, 64) & 4,160 \\
+Dropout 0.2 & (None, 64) & 0 \\
+Dense 1, sigmoid (freshness\_raw) & (None, 1) & 65 \\
+Rescaling $\times$100 (freshness\_index) & (None, 1) & 0 \\
+Total &  & 349,121 \\
+\hline
+\end{tabular}
+\end{table*}
+\section{Key Code Excerpts}
+\label{app:B}
+
+The code below implements the adaptive Kalman filter (equations~\eqref{eq:3.2}--\eqref{eq:3.4}) and the Mahalanobis anomaly module with the decision rule (equations~\eqref{eq:3.9}--\eqref{eq:3.11}), fitted on the scores of the deployed int8 model (scores\_i8).
+
+\begin{verbatim*}
+def adaptive_kalman(x, q0=1e-4, r0=1e-1):
+n = len(x); est = np.empty(n)
+xhat, p = x[0], 1.0
+innov_win = np.zeros(10)
+for i in range(n):
+p += q0
+innov = x[i] - xhat
+innov_win = np.roll(innov_win, 1)
+innov_win[0] = abs(innov)
+r = r0 * (1.0 + innov_win.mean() / (abs(x[i]) + 1e-9))
+k = p / (p + r)
+xhat = xhat + k * innov
+p = (1 - k) * p
+est[i] = xhat
+return est
+def fit_maha(scores):
+A = np.column_stack([scores, senm[:, GAS]])
+fr = A[tr][y[tr] == 0]
+mu = fr.mean(0)
+cinv = np.linalg.inv(np.cov(fr.T) + 1e-6 * np.eye(fr.shape[1]))
+md = lambda X: np.einsum("ij,jk,ik->i", X - mu, cinv, X - mu)
+thr = float(np.quantile(md(fr), 0.99))
+return A, mu, thr, md(A)
+A_q, mu_q, thr_q, dist_q = fit_maha(scores_i8)
+mask_q = (scores_i8 >= 70.0) & (senm[:, 6] > 0.5) & (dist_q > thr_q)
+pred_q = np.where(mask_q, 2, np.where(scores_i8 >= 70.0, 0, 1))
+\end{verbatim*}
+
+\section{Reproducibility Artefacts}
+\label{app:C}
+
+Table~\ref{tab:C.1} lists the files that go with this thesis and which will allow the results reported herein to be regenerated.
+
+\begin{table*}[!t]
+\centering
+\caption{Artefacts accompanying the thesis}
+\label{tab:C.1}
+\footnotesize
+\begin{tabular}{p{3.2cm}p{10.5cm}}
+\hline
+File & Content \\
+\hline
+image-and-sensor-data-integration-with-mahalanobis.ipynb & Complete pipeline: ingestion, features, training, anomaly module, quantisation \\
+figures/*.png & Figures exported by the notebook (training curves, predicted versus reference index, Mahalanobis threshold, confusion matrices, quantisation impact) \\
+tf\_train\_log.txt & Per-epoch loss and MAE for the 60 training epochs \\
+ladd\_split.npz & Saved train / validation / test indices (2,086 / 447 / 448) \\
+fv\_cache.npy & Cached MobileNetV2 features, 2,981 $\times$ 1,280, float32 \\
+hybrid\_freshness.keras & Trained float32 Keras model \\
+saved\_model.pb, variables.* & TensorFlow SavedModel export used for conversion \\
+hybrid\_freshness\_int8.tflite & 8-bit quantised TensorFlow Lite model (357.9 KB) \\
+int8\_accuracy\_report.txt & Full-pipeline int8 confusion matrix and summary metrics \\
+\hline
+\end{tabular}
+\end{table*}
+\section*{Acknowledgment}
+It is my sincere thanks to Dr. Kamrul Islam Shahin, Associate Professor, Department of Software Engineering for guidance, patience and constructive criticism in this work. Finally, I wish to thank the faculty of the Department of Software Engineering, Daffodil International University for providing me the knowledge on which this thesis is written.I would like to extend my gratitude to the developers of the LADD benchmark (Tasnim, Awsaf and Bijoy) who have made a paired image and sensor dataset of litchi freshness and formalin adulteration available for free. Lastly, I express my gratitude to my family and friends for their unwavering support.
+
+\begin{thebibliography}{99}
+
+\bibitem{abadi2016} Abadi, M., Barham, P., Chen, J., Chen, Z., Davis, A., Dean, J., \ldots{} Zheng, X. (2016). TensorFlow: A system for large-scale machine learning. In 12th USENIX Symposium on Operating Systems Design and Implementation (OSDI 16) (pp. 265--283). USENIX Association.https: osdi16-abadi.pdf \url{https:[1605.08695]} TensorFlow: A system for large-scale machine learning https: TensorFlow | Proceedings of the 12th USENIX conference on Operating Systems Design and Implementation
+
+\bibitem{abushahla2025} Abushahla, H. A., Varam, D., Panopio, A. J. N., \& AlHajri, M. I. (2025). Neural network quantization for microcontrollers: A comprehensive survey of methods, platforms, and applications. arXiv:2508.15008. \url{https://arxiv.org/abs/2508.15008}
+
+\bibitem{anagnostaki2026} Anagnostaki, I., Anastassopoulos, V., \& Koukiou, G. (2026). Applications of the Kalman filter in physical processes: A review. Applied Sciences, 16(10), 4649. \url{https://www.mdpi.com/2076-3417/16/10/4649} (anumaner link, nicher note dekhun)
+
+\bibitem{baltrusaitis2019} Baltru\v{s}aitis, T., Ahuja, C., \& Morency, L.-P. (2019). Multimodal machine learning: A survey and taxonomy. IEEE Transactions on Pattern Analysis and Machine Intelligence, 41(2), 423--443. \url{https://doi.org/10.1109/TPAMI.2018.2798607}
+
+\bibitem{banbury2021} Banbury, C., Reddi, V. J., Torelli, P., Holleman, J., Jeffries, N., Kir\'aly, C., \ldots{} Situnayake, D. (2021). MLPerf Tiny benchmark. arXiv. \url{https://arxiv.org/abs/2106.07597}
+
+\bibitem{bhargava2021} Bhargava, A., \& Bansal, A. (2021). Fruits and vegetables quality evaluation using computer vision: A review. Journal of King Saud University -- Computer and Information Sciences, 33(3), 243--257. \url{https://doi.org/10.1016/j.jksuci.2018.06.002}
+
+\bibitem{bishop2006} Bishop, C. M. (2006). Pattern recognition and machine learning. Springer. Bishop\_book.pdf
+
+\bibitem{biswas2026} Biswas, P., Isty, R. T., \& Rimon, R. A. (2026). A hybrid sensor and CNN based system for formalin detection and quality classification of apples. 2026 IEEE 2nd International Conference on Quantum Photonics, Artificial Intelligence \& Networking (QPAIN) (pp. 1--6). IEEE. \url{https://doi.org/10.1109/QPAIN69676.2026.11545536}
+
+\bibitem{brown2001} Brown, L. D., Cai, T. T., \& DasGupta, A. (2001). Interval estimation for a binomial proportion. Statistical Science, 16(2), 101--133. \url{https://doi.org/10.1214/ss/1009213286}
+
+\bibitem{chandola2009} Chandola, V., Banerjee, A., \& Kumar, V. (2009). Anomaly detection: A survey. ACM Computing Surveys, 41(3), Article 15. \url{https://doi.org/10.1145/1541880.1541882}
+
+\bibitem{david2021} David, R., Duke, J., Jain, A., Janapa Reddi, V., Jeffries, N., Li, J., Kreeger, N., Nappier, I., Natraj, M., Wang, T., Warden, P., \& Rhodes, R. (2021). TensorFlow Lite Micro: Embedded machine learning for TinyML systems. Proceedings of Machine Learning and Systems, 3, 800--811. [2010.08678] TensorFlow Lite Micro: Embedded Machine Learning on TinyML Systems
+
+\bibitem{defard2021} Defard, T., Setkov, A., Loesch, A., \& Audigier, R. (2021). PaDiM: A patch distribution modeling framework for anomaly detection and localization. In Pattern Recognition. ICPR International Workshops and Challenges (pp. 475--489). Springer. \url{https://doi.org/10.1007/978-3-030-68799-1\_35}
+
+\bibitem{deng2009} Deng, J., Dong, W., Socher, R., Li, L.-J., Li, K., \& Fei-Fei, L. (2009). ImageNet: A large-scale hierarchical image database. In 2009 IEEE Conference on Computer Vision and Pattern Recognition (pp. 248--255). IEEE. \url{https://doi.org/10.1109/CVPR.2009.5206848}
+
+\bibitem{fawcett2006} Fawcett, T. (2006). An introduction to ROC analysis. Pattern Recognition Letters, 27(8), 861--874. \url{https://doi.org/10.1016/j.patrec.2005.10.010}
+
+\bibitem{gardner1994} Gardner, J. W., \& Bartlett, P. N. (1994). A brief history of electronic noses. Sensors and Actuators B: Chemical, 18(1--3), 210--211. \url{https://doi.org/10.1016/0925-4005(94)87085-3}
+
+\bibitem{gholami2022} Gholami, A., Kim, S., Dong, Z., Yao, Z., Mahoney, M. W., \& Keutzer, K. (2022). A survey of quantization methods for efficient neural network inference. In Low-Power Computer Vision (pp. 291--326). Chapman and Hall/CRC. \url{https://arxiv.org/abs/2103.13630}
+
+\bibitem{hall1997} Hall, D. L., \& Llinas, J. (1997). An introduction to multisensor data fusion. Proceedings of the IEEE, 85(1), 6--23. \url{https://doi.org/10.1109/5.554205}
+
+\bibitem{han2016} Han, S., Mao, H., \& Dally, W. J. (2016). Deep compression: Compressing deep neural networks with pruning, trained quantization and Huffman coding. In International Conference on Learning Representations. \url{https://arxiv.org/abs/1510.00149}
+
+\bibitem{harris2020} Harris, C. R., Millman, K. J., van der Walt, S. J., Gommers, R., Virtanen, P., Cournapeau, D., \ldots{} Oliphant, T. E. (2020). Array programming with NumPy. Nature, 585(7825), 357--362. \url{https://doi.org/10.1038/s41586-020-2649-2}
+
+\bibitem{hastie2009} Hastie, T., Tibshirani, R., \& Friedman, J. (2009). The elements of statistical learning (2nd ed.). Springer. \url{https://doi.org/10.1007/978-0-387-84858-7}
+
+\bibitem{he2016} He, K., Zhang, X., Ren, S., \& Sun, J. (2016). Deep residual learning for image recognition. In CVPR (pp. 770--778). IEEE. \url{https://doi.org/10.1109/CVPR.2016.90}
+
+\bibitem{hendrycks2017} Hendrycks, D., \& Gimpel, K. (2017). A baseline for detecting misclassified and out-of-distribution examples in neural networks. In International Conference on Learning Representations. \url{https://arxiv.org/abs/1610.02136}
+
+\bibitem{holcroft1996} Holcroft, D. M., \& Mitcham, E. J. (1996). Postharvest physiology and handling of litchi (Litchi chinensis Sonn.). HortScience, 31(6), 896--901. \url{https://doi.org/10.21273/HORTSCI.31.6.896}
+
+\bibitem{howard2017} Howard, A. G., Zhu, M., Chen, B., Kalenichenko, D., Wang, W., Weyand, T., Andreetto, M., \& Adam, H. (2017). MobileNets: Efficient convolutional neural networks for mobile vision applications. arXiv. \url{https://arxiv.org/abs/1704.04861}
+
+\bibitem{humans2012} IARC. (2012). A review of human carcinogens: Chemical agents and related occupations (IARC Monographs on the Evaluation of Carcinogenic Risks to Humans, Vol. 100F). International Agency for Research on Cancer. IARC Publications Website - Chemical Agents and Related Occupations
+
+\bibitem{jacob2018} Jacob, B., Kligys, S., Chen, B., Zhu, M., Tang, M., Howard, A., Adam, H., \& Kalenichenko, D. (2018). Quantization and training of neural networks for efficient integer-arithmetic-only inference. In Proceedings of the IEEE Conference on Computer Vision and Pattern Recognition (pp. 2704--2713). IEEE. \url{https://doi.org/10.1109/CVPR.2018.00286}
+
+\bibitem{jiang2004} Jiang, Y., Duan, X., Joyce, D., Zhang, Z., \& Li, J. (2004). Advances in understanding of enzymatic browning in harvested litchi fruit. Food Chemistry, 88(3), 443--446. \url{https://doi.org/10.1016/j.foodchem.2004.02.004}
+
+\bibitem{jiang2006} Jiang, Y., Wang, Y., Song, L., Liu, H., Lichter, A., Kerdchoechuen, O., Joyce, D. C., \& Shi, J. (2006). Postharvest characteristics and handling of litchi fruit---an overview. Australian Journal of Experimental Agriculture, 46(12), 1541--1556. \url{https://doi.org/10.1071/EA05108}
+
+\bibitem{kalman1960} Kalman, R. E. (1960). A new approach to linear filtering and prediction problems. Journal of Basic Engineering, 82(1), 35--45. \url{https://doi.org/10.1115/1.3662552}
+
+\bibitem{kamilaris2018} Kamilaris, A., \& Prenafeta-Bold\'u, F. X. (2018). Deep learning in agriculture: A survey. Computers and Electronics in Agriculture, 147, 70--90. \url{https://doi.org/10.1016/j.compag.2018.02.016}
+
+\bibitem{karakaya2020} Karakaya, D., Ulucan, O., \& Turkan, M. (2020). Electronic nose and its applications: A survey. International Journal of Automation and Computing, 17(2), 179--209. \url{https://doi.org/10.1007/s11633-019-1212-9}
+
+\bibitem{khaleghi2013} Khaleghi, B., Khamis, A., Karray, F. O., \& Razavi, S. N. (2013). Multisensor data fusion: A review of the state-of-the-art. Information Fusion, 14(1), 28--44. \url{https://doi.org/10.1016/j.inffus.2011.08.001}
+
+\bibitem{kingma2015} Kingma, D. P., \& Ba, J. (2015). Adam: A method for stochastic optimization. In International Conference on Learning Representations. \url{https://arxiv.org/abs/1412.6980}
+
+\bibitem{knap2026} Knap, P., \& Jachymczyk, U. (2026). Hybrid late-fusion approach for intelligent fault identification under cross-load operating conditions. IEEE Access, 14. \url{https://doi.org/10.1109/ACCESS.2026.3680489}
+
+\bibitem{krishnamoorthi2018} Krishnamoorthi, R. (2018). Quantizing deep convolutional networks for efficient inference: A whitepaper. arXiv. \url{https://arxiv.org/abs/1806.08342}
+
+\bibitem{krizhevsky2017} Krizhevsky, A., Sutskever, I., \& Hinton, G. E. (2017). ImageNet classification with deep convolutional neural networks. Communications of the ACM, 60(6), 84--90. \url{https://doi.org/10.1145/3065386}
+
+\bibitem{ledoit2004} Ledoit, O., \& Wolf, M. (2004). A well-conditioned estimator for large-dimensional covariance matrices. Journal of Multivariate Analysis, 88(2), 365--411. \url{https://doi.org/10.1016/S0047-259X(03)00096-4}
+
+\bibitem{loutfi2015} Loutfi, A., Coradeschi, S., Mani, G. K., Shankar, P., \& Rayappan, J. B. B. (2015). Electronic noses for food quality: A review. Journal of Food Engineering, 144, 103--111. \url{https://doi.org/10.1016/j.jfoodeng.2014.07.019}
+
+\bibitem{maesschalck2000} De Maesschalck, R., Jouan-Rimbaud, D., \& Massart, D. L. (2000). The Mahalanobis distance. Chemometrics and Intelligent Laboratory Systems, 50(1), 1--18. \url{https://doi.org/10.1016/S0169-7439(99)00047-7}
+
+\bibitem{mahalanobis1936} Mahalanobis, P. C. (1936). On the generalized distance in statistics. Proceedings of the National Institute of Sciences of India, 2(1), 49--55. NATURE OF SUBSTRATUM AS AN IMPORTANT FACTOR IN THE ECOLOGY OF TORRENTIAL FAUNA
+
+\bibitem{mehra1970} Mehra, R. (1970). On the identification of variances and adaptive Kalman filtering. IEEE Transactions on Automatic Control, 15(2), 175--184. \url{https://doi.org/10.1109/TAC.1970.1099422}
+
+\bibitem{mohamed1999} Mohamed, A. H., \& Schwarz, K. P. (1999). Adaptive Kalman filtering for INS/GPS. Journal of Geodesy, 73(4), 193--203. \url{https://doi.org/10.1007/s001900050236}
+
+\bibitem{mohanty2016} Mohanty, S. P., Hughes, D. P., \& Salath\'e, M. (2016). Using deep learning for image-based plant disease detection. Frontiers in Plant Science, 7, Article 1419. \url{https://doi.org/10.3389/fpls.2016.01419}
+
+\bibitem{nagel2021} Nagel, M., Fournarakis, M., Amjad, R. A., Bondarenko, Y., van Baalen, M., \& Blankevoort, T. (2021). A white paper on neural network quantization. arXiv. \url{https://arxiv.org/abs/2106.08295}
+
+\bibitem{naranjotorres2020} Naranjo-Torres, J., Mora, M., Hern\'andez-Garc\'ia, R., Barrientos, R. J., Fredes, C., \& Valenzuela, A. (2020). A review of convolutional neural network applied to fruit image processing. Applied Sciences, 10(10), 3443. \url{https://doi.org/10.3390/app10103443}
+
+\bibitem{pan2010} Pan, S. J., \& Yang, Q. (2010). A survey on transfer learning. IEEE Transactions on Knowledge and Data Engineering, 22(10), 1345--1359. \url{https://doi.org/10.1109/TKDE.2009.191}
+
+\bibitem{patro2015} Patro, S. G. K., \& Sahu, K. K. (2015). Normalization: A preprocessing stage. arXiv:1503.06462. \url{https://arxiv.org/abs/1503.06462}
+
+\bibitem{pedregosa2011} Pedregosa, F., Varoquaux, G., Gramfort, A., Michel, V., Thirion, B., Grisel, O., \ldots{} Duchesnay, \'E. (2011). Scikit-learn: Machine learning in Python. Journal of Machine Learning Research, 12, 2825--2830. https;Scikit-learn: Machine Learning in Python | The Journal of Machine Learning Research
+
+\bibitem{peris2009} Peris, M., \& Escuder-Gilabert, L. (2009). A 21st century technique for food control: Electronic noses. Analytica Chimica Acta, 638(1), 1--15. \url{https://doi.org/10.1016/j.aca.2009.02.009}
+
+\bibitem{pimentel2014} Pimentel, M. A. F., Clifton, D. A., Clifton, L., \& Tarassenko, L. (2014). A review of novelty detection. Signal Processing, 99, 215--249. \url{https://doi.org/10.1016/j.sigpro.2013.12.026}
+
+\bibitem{rahmatia2026} Rahmatia, Rasyid, M. R., \& Arifin, N. (2026). Hybrid machine learning models based on MobileNetV2 feature extraction for Robusta coffee leaf disease classification. Journal of Embedded Systems, Security and Intelligent Systems, 7(1), 127--136. \url{https://doi.org/10.59562/jessi.v7i1.11896}
+
+\bibitem{ramachandram2017} Ramachandram, D., \& Taylor, G. W. (2017). Deep multimodal learning: A survey on recent advances and trends. IEEE Signal Processing Magazine, 34(6), 96--108. \url{https://doi.org/10.1109/MSP.2017.2738401}
+
+\bibitem{ray2022} Ray, P. P. (2022). A review on TinyML: State-of-the-art and prospects. Journal of King Saud University -- Computer and Information Sciences, 34(4), 1595--1623. \url{https://doi.org/10.1016/j.jksuci.2021.11.019}
+
+\bibitem{rock2008} R\"ock, F., Barsan, N., \& Weimar, U. (2008). Electronic nose: Current status and future trends. Chemical Reviews, 108(2), 705--725. \url{https://doi.org/10.1021/cr068121q}
+
+\bibitem{romero2026} Cruz Romero, S. A., \& Maldonado Guerra, S. E. (2026). INT8 quantization makes ARM edge inference dispatch-invariant. arXiv:2607.23227. \url{https://arxiv.org/abs/2607.23227}
+
+\bibitem{rudnitskaya2018} Rudnitskaya, A. (2018). Calibration update and drift correction for electronic noses and tongues. Frontiers in Chemistry, 6, 433. \url{https://doi.org/10.3389/fchem.2018.00433}
+
+\bibitem{ruff2021} Ruff, L., Kauffmann, J. R., Vandermeulen, R. A., Montavon, G., Samek, W., Kloft, M., Dietterich, T. G., \& M\"uller, K.-R. (2021). A unifying review of deep and shallow anomaly detection. Proceedings of the IEEE, 109(5), 756--795. \url{https://doi.org/10.1109/JPROC.2021.3052449}
+
+\bibitem{sandler2018} Sandler, M., Howard, A., Zhu, M., Zhmoginov, A., \& Chen, L.-C. (2018). MobileNetV2: Inverted residuals and linear bottlenecks. In Proceedings of the IEEE Conference on Computer Vision and Pattern Recognition (pp. 4510--4520). IEEE. \url{https://doi.org/10.1109/CVPR.2018.00474}
+
+\bibitem{sattar2024} Sattar, A., Ridoy, M. A. M., Saha, A. K., Babu, H. M. H., \& Huda, M. N. (2024). Computer vision based deep learning approach for toxic and harmful substances detection in fruits. Heliyon, 10(3), e25371. \url{https://doi.org/10.1016/j.heliyon.2024.e25371}
+
+\bibitem{shrivastava2026} Shrivastava, A., \& Vamsi, P. R. (2026). Mahalanobis distance-based supervised and semi-supervised machine learning methods for anomaly detection in IoT sensor data. International Journal of Sensors, Wireless Communications and Control. \url{https://doi.org/10.2174/0122103279403481251014104800}
+
+\bibitem{simon2006} Simon, D. (2006). Optimal state estimation: Kalman, H$\infty$, and nonlinear approaches. Wiley. \url{https://doi.org/10.1002/0470045345}
+
+\bibitem{simonyan2015} Simonyan, K., \& Zisserman, A. (2015). Very deep convolutional networks for large-scale image recognition. In ICLR. \url{https://arxiv.org/abs/1409.1556}
+
+\bibitem{smith1997} Smith, S. W. (1997). The scientist and engineer's guide to digital signal processing. California Technical Publishing. \url{https://www.dspguide.com/}
+
+\bibitem{sokolova2009} Sokolova, M., \& Lapalme, G. (2009). A systematic analysis of performance measures for classification tasks. Information Processing \& Management, 45(4), 427--437. \url{https://doi.org/10.1016/j.ipm.2009.03.002}
+
+\bibitem{srivastava2014} Srivastava, N., Hinton, G., Krizhevsky, A., Sutskever, I., \& Salakhutdinov, R. (2014). Dropout: A simple way to prevent neural networks from overfitting. Journal of Machine Learning Research, 15(56), 1929--1958.https: Dropout: A Simple Way to Prevent Neural Networks from Overfitting
+
+\bibitem{systems2023} Espressif Systems. (2023). ESP32-S3 series datasheet. Espressif Systems.\url{https:esp32-s3\_datasheet\_en.pdf}
+
+\bibitem{tasnim2025} Tasnim, S. Z., Awsaf, S. A., \& Bijoy, M. H. I. (2025). LADD: A multimodal image--sensor benchmark dataset for litchi freshness and formalin adulteration detection (Version 1) [Data set]. Mendeley Data. \url{https://doi.org/10.17632/6n9zbrp75r.1}
+
+\bibitem{vergara2012} Vergara, A., Vembu, S., Ayhan, T., Ryan, M. A., Homer, M. L., \& Huerta, R. (2012). Chemical gas sensor drift compensation using classifier ensembles. Sensors and Actuators B: Chemical, 166--167, 320--329. \url{https://doi.org/10.1016/j.snb.2012.01.074}
+
+\bibitem{welch2006} Welch, G., \& Bishop, G. (2006). An introduction to the Kalman filter (TR 95-041). University of North Carolina at Chapel Hill. \url{https://www.cs.unc.edu/\textasciitilde{}welch/media/pdf/kalman\_intro.pdf}
+
+\bibitem{wilson1927} Wilson, E. B. (1927). Probable inference, the law of succession, and statistical inference. Journal of the American Statistical Association, 22(158), 209--212. \url{https://doi.org/10.1080/01621459.1927.10502953}
+
+\bibitem{wilson2009} Wilson, A. D., \& Baietto, M. (2009). Applications and advances in electronic-nose technologies. Sensors, 9(7), 5099--5148. \url{https://doi.org/10.3390/s90705099}
+
+\bibitem{wu2013} Wu, D., \& Sun, D.-W. (2013). Colour measurements by computer vision for food quality control -- A review. Trends in Food Science \& Technology, 29(1), 5--20. \url{https://doi.org/10.1016/j.tifs.2012.08.004}
+
+\bibitem{xu2016} Xu, S., L\"u, E., Lu, H., Zhou, Z., Wang, Y., Yang, J., \& Wang, Y. (2016). Quality detection of litchi stored in different environments using an electronic nose. Sensors, 16(6), 852. \url{https://doi.org/10.3390/s16060852}
+
+\bibitem{yosinski2014} Yosinski, J., Clune, J., Bengio, Y., \& Lipson, H. (2014). How transferable are features in deep neural networks? In Advances in Neural Information Processing Systems 27 (pp. 3320--3328). \url{https://doi.org/10.48550/arXiv.1411.1792}
+
+\bibitem{zhang2014} Zhang, B., Huang, W., Li, J., Zhao, C., Fan, S., Wu, J., \& Liu, C. (2014). Principles, developments and applications of computer vision for external quality inspection of fruits and vegetables: A review. Food Research International, 62, 326--343. \url{https://doi.org/10.1016/j.foodres.2014.03.012}
+
+\bibitem{zhu2021} Zhu, L., Spachos, P., Pensini, E., \& Plataniotis, K. N. (2021). Deep learning and machine vision for food processing: A survey. Current Research in Food Science, 4, 233--249. \url{https://doi.org/10.1016/j.crfs.2021.03.009}
+
+\end{thebibliography}
+
+\section{Symbols and Abbreviations}
+\label{app:abbr}\begin{table}[!t]
+\centering
+\caption{Symbols}
+\label{tab:symbols}
+\begin{tabular}{@{}ll@{}}
+\hline
+Symbol & Meaning \\
+\hline
+x, $\tilde{x}$ & Raw and moving-average-smoothed sensor value \\
+z, m & Kalman measurement and state estimate \\
+P, q, r & Error covariance, process noise, measurement noise \\
+$\nu$ & Innovation (measurement minus prediction) \\
+K & Kalman gain \\
+s, s' & Baseline-corrected and min--max scaled telemetry \\
+Fv & Visual feature vector (1,280-d) \\
+\^{y}, y & Predicted and reference freshness index \\
+L, N & Mean squared error loss, number of samples \\
+$\mu$, $\Sigma$ & Mean vector and covariance matrix of fresh samples \\
+D$^2$ & Squared Mahalanobis distance \\
+$\tau$ & Alert threshold (99th percentile of D$^2$ on training Fresh) \\
+S, Z & Quantisation scale and zero point \\
+$\sigma$ & Sigmoid function \\
+\hline
+\end{tabular}
+\end{table}
+\begin{table}[!t]
+\centering
+\caption{Abbreviations}
+\label{tab:abbrev}
+\begin{tabular}{@{}ll@{}}
+\hline
+Abbreviation & Meaning \\
+\hline
+CNN & Convolutional neural network \\
+CSV & Comma-separated values \\
+IARC & International Agency for Research on Cancer \\
+LADD & Litchi freshness and formalin Adulteration Detection dataset \\
+MAE & Mean absolute error \\
+MLP & Multilayer perceptron \\
+MSE & Mean squared error \\
+ppm & Parts per million \\
+ReLU & Rectified linear unit \\
+RGB & Red, green, blue \\
+SRAM & Static random-access memory \\
+TFLite & TensorFlow Lite \\
+TinyML & Machine learning on microcontroller-class devices \\
+TSS & Total soluble solids \\
+\hline
+\end{tabular}
+\end{table}
+
+\end{document}
