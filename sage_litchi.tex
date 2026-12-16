@@ -30,18 +30,18 @@ Chemical-masking detection, electronic nose, formalin adulteration, Kalman filte
 \end{IEEEkeywords}
 
 \section{Introduction}
-Fresh fruit is a perishable product whose quality deteriorates rapidly after harvest. The pericarp of litchi (\textit{Litchi chinensis}) browns within days, and after the onset of decay the aril ferments quickly. This pressure has spurred the use of preservatives, most prominently formalin, an aqueous solution of formaldehyde that the International Agency for Research on Cancer classifies as carcinogenic to humans [1]. Formalin adulteration is difficult to detect by inspection: the preservative prevents browning, softening, and mould formation, so a treated fruit may appear fresher than an untreated one. A purely visual assessment system can therefore be deceived exactly in the cases that matter most for food safety, while chemical laboratory tests are too slow and costly for screening at wholesale markets or cold-chain checkpoints.
+Fresh fruit is a perishable product whose quality deteriorates rapidly after harvest. The pericarp of litchi (\textit{Litchi chinensis}) browns within days, and after the onset of decay the aril ferments quickly. This pressure has spurred the use of preservatives, most prominently formalin, an aqueous solution of formaldehyde that the International Agency for Research on Cancer classifies as carcinogenic to humans [7]. Formalin adulteration is difficult to detect by inspection: the preservative prevents browning, softening, and mould formation, so a treated fruit may appear fresher than an untreated one. A purely visual assessment system can therefore be deceived exactly in the cases that matter most for food safety, while chemical laboratory tests are too slow and costly for screening at wholesale markets or cold-chain checkpoints.
 
 Two technologies make an alternative possible. First, low-cost gas and physicochemical sensors can report volatile chemicals such as ethanol, carbon dioxide, and formaldehyde that a camera cannot see. Second, compact neural networks with 8-bit post-training quantisation now run on microcontroller-class devices such as the ESP32-S3. A camera coupled to a gas-sensor array with a fusion model running at the inspection point could provide a portable first-line screen that flags fruit which looks acceptable but is chemically abnormal.
 
 This paper makes five contributions. It documents a synchronised, stratified preparation of 2,981 paired image--telemetry samples from the public LADD benchmark [4]; conditions the gas telemetry with a moving average, an innovation-adaptive Kalman filter, and baseline tracking; trains a compact late-fusion network that regresses a 0--100 freshness index; introduces a Mahalanobis-distance gate that detects chemical masking, i.e., fruit that looks fresh but carries an atypical gas signature; and quantises the fusion head to 8-bit integers, reporting both the size reduction and the resulting change in behaviour. The results are reported with their limitations: the freshness index is a class-conditioned reference rather than a physical measure, and no on-device measurements were taken.
 
 \section{Related Work}
-Computer vision based on convolutional neural networks dominates fruit and vegetable quality assessment [5], [6]. Because labelled agricultural datasets are small, the standard approach is transfer learning from ImageNet-pretrained backbones [11], [12], and applications to plant and fruit disease are widespread [7], [8]. MobileNetV2 [9], built on depthwise separable convolutions [10], offers a particularly good accuracy--efficiency balance for edge use and yields a 1,280-dimensional descriptor for a 224$\times$224 image. Vision alone, however, sees only the outside of the fruit, and formalin treatment deliberately preserves that outside.
+Computer vision based on convolutional neural networks dominates fruit and vegetable quality assessment [19], [20]. Because labelled agricultural datasets are small, the standard approach is transfer learning from ImageNet-pretrained backbones [24], [25], and applications to plant and fruit disease are widespread [21], [22]. Recent systems combine gas-sensor thresholding with CNN grading for formalin detection in apples [1], apply MobileNetV2 features with classical classifiers to leaf images [2], and detect toxic or harmful substances in fruits with deep computer vision [5]. MobileNetV2 [14], built on depthwise separable convolutions [23], offers a particularly good accuracy--efficiency balance for edge use and yields a 1,280-dimensional descriptor for a 224$\times$224 image. Vision alone, however, sees only the outside of the fruit, and formalin treatment deliberately preserves that outside.
 
-Gas-sensor arrays (electronic noses) characterise volatile profiles associated with ripening and spoilage [13], [14] and have been applied to food quality [15] and to litchi specifically [16]. Their practical problems are baseline drift, noise, slow response, and cross-sensitivity, which make signal conditioning and drift correction necessary [17]. Multimodal machine learning distinguishes early (feature-level) from late (decision-level) fusion [18], [19]; late fusion is preferable when the modalities differ sharply in dimensionality, as they do here (1,280 visual versus 7 sensor values).
+Gas-sensor arrays (electronic noses) characterise volatile profiles associated with ripening and spoilage [26], [27] and have been applied to food quality [28] and to litchi specifically [6]. Their practical problems are baseline drift, noise, slow response, and cross-sensitivity, which make signal conditioning and drift correction necessary [13], [16]. Multimodal machine learning distinguishes early (feature-level) from late (decision-level) fusion [11], [29]; late fusion is preferable when the modalities differ sharply in dimensionality, as they do here (1,280 visual versus 7 sensor values); hybrid late-fusion designs of this kind have also proven effective for fault identification under varying operating conditions [9].
 
-Distance-based one-class methods are a standard tool for novelty detection [22]--[24]; the Mahalanobis distance [22] respects correlations between variables, so a sample that is unremarkable in every channel individually but unusual in combination is still detected [23]. For deployment, post-training integer quantisation maps float32 weights and activations to 8-bit integers via an affine scale and zero point [26], [27], and TensorFlow Lite Micro [28] together with benchmarks such as MLPerf Tiny [29] supports microcontroller-class inference [30].
+Distance-based one-class methods are a standard tool for novelty detection [32]--[34] and have recently been applied to anomaly detection in IoT sensor data [3]; the Mahalanobis distance [32] respects correlations between variables, so a sample that is unremarkable in every channel individually but unusual in combination is still detected [33]. For deployment, post-training integer quantisation maps float32 weights and activations to 8-bit integers via an affine scale and zero point [12], [36], and TensorFlow Lite Micro [37] together with benchmarks such as MLPerf Tiny [38] supports microcontroller-class inference [39], and int8 inference has been shown to preserve behaviour on embedded ARM targets [10].
 
 To our knowledge, prior work treats image quality assessment and chemical screening separately, rarely produces a continuous freshness value usable for threshold decisions, and seldom reports the accuracy that survives compression for an embedded device. The reviewed studies also do not include an explicit anomaly test that cross-checks appearance against chemistry for adulterated-but-clean-looking fruit.
 
@@ -79,18 +79,18 @@ Index bands (F / FM / R) & 92--99 / 70--84 / 2--18 \\
 \end{table}
 
 \subsection{Visual Feature Extraction}
-Each image is decoded to RGB, resized to 224$\times$224, and rescaled by the MobileNetV2 preprocessing function ($x/127.5 - 1$). The frozen ImageNet-pretrained MobileNetV2 [9], [11] with its classification layer removed produces a $7\times7\times1280$ feature map, reduced by global average pooling to the visual vector $\mathbf{F}_v \in \mathbb{R}^{1280}$. Because the backbone is frozen, all 2,981 vectors were computed once and cached as a $2{,}981\times1{,}280$ array. A PCA projection of the cached vectors shows three distinct class regions with overlap between fresh and formalin-mixed samples, the overlap that motivates the anomaly gate.
+Each image is decoded to RGB, resized to 224$\times$224, and rescaled by the MobileNetV2 preprocessing function ($x/127.5 - 1$). The frozen ImageNet-pretrained MobileNetV2 [14], [24] with its classification layer removed produces a $7\times7\times1280$ feature map, reduced by global average pooling to the visual vector $\mathbf{F}_v \in \mathbb{R}^{1280}$. Because the backbone is frozen, all 2,981 vectors were computed once and cached as a $2{,}981\times1{,}280$ array. A PCA projection of the cached vectors shows three distinct class regions with overlap between fresh and formalin-mixed samples, the overlap that motivates the anomaly gate.
 
 \subsection{Telemetry Conditioning}
-The seven channels are conditioned one at a time, treating the CSV rows as a measurement sequence in dataset order. A centred moving average of width $w=7$ suppresses high-frequency noise,
+The seven channels are conditioned one at a time, treating the CSV rows as a measurement sequence in dataset order. A centred moving average of width $w=7$, a standard signal-processing smoother [16], suppresses high-frequency noise,
 \begin{equation}
 \tilde{x}_t = \frac{1}{7}\sum_{i=-3}^{3} x_{t+i}.
 \end{equation}
-Each smoothed channel is then filtered with a scalar Kalman filter [20] whose measurement noise is adapted online from the innovation sequence [21],
+Each smoothed channel is then filtered with a scalar Kalman filter [30], whose variants across physical processes are reviewed in [8], with the measurement noise adapted online from the innovation sequence [31],
 \begin{equation}
 r_t = r_0\Bigl(1 + \tfrac{1}{10}\sum_{j=0}^{9} |\nu_{t-j}| \,\big/\, \bigl(|z_t|+\varepsilon\bigr)\Bigr),
 \end{equation}
-with $q = 10^{-4}$, $r_0 = 0.1$, and $P_0 = 1$. Baseline tracking subtracts the median of the first 100 filtered values so that the model sees deviations from the sensor's initial operating level, and min--max scaling with training-split limits maps each channel to $[0,1]$ [Table~\ref{tab:telemetry}]. As a worked example, a raw formaldehyde reading of 3.381 becomes 3.865 after averaging, 3.523 after filtering, 3.472 after baseline subtraction, and is then scaled to 0.941. Fig.~\ref{fig:telemetry} shows the raw and conditioned gas traces over the first 1,200 dataset rows: the raw ethanol and CO$_2$ readings step up by roughly an order of magnitude near row 1,000, where the rotten-class rows begin, while the conditioned traces stay near zero and follow the step with a lag of one to two hundred rows because the filter carries its state across class boundaries, an artefact discussed in Section~VII.
+with $q = 10^{-4}$, $r_0 = 0.1$, and $P_0 = 1$. Baseline tracking subtracts the median of the first 100 filtered values so that the model sees deviations from the sensor's initial operating level, and min--max scaling [15] with training-split limits maps each channel to $[0,1]$ [Table~\ref{tab:telemetry}]. As a worked example, a raw formaldehyde reading of 3.381 becomes 3.865 after averaging, 3.523 after filtering, 3.472 after baseline subtraction, and is then scaled to 0.941. Fig.~\ref{fig:telemetry} shows the raw and conditioned gas traces over the first 1,200 dataset rows: the raw ethanol and CO$_2$ readings step up by roughly an order of magnitude near row 1,000, where the rotten-class rows begin, while the conditioned traces stay near zero and follow the step with a lag of one to two hundred rows because the filter carries its state across class boundaries, an artefact discussed in Section~VII.
 
 \begin{table}[!t]
 \caption{Telemetry Channels in the LADD Sensor File}
@@ -119,11 +119,11 @@ Index & Channel & Unit & Group \\
 \end{figure}
 
 \subsection{Hybrid Late-Fusion Network}
-The 1,287-dimensional joint vector $[\mathbf{F}_v \,|\, \mathbf{s}']$ is split into its visual (1,280) and sensor (7) parts (Fig.~\ref{fig:pipeline}). The visual branch applies dense--ReLU(256), dropout 0.2 [34], and dense--ReLU(64); the sensor branch a single dense--ReLU(64). The two 64-dimensional representations are combined by element-wise addition (late fusion) [18], passed through dense--ReLU(64) with dropout 0.2, and mapped through a sigmoid scaled by 100:
+The 1,287-dimensional joint vector $[\mathbf{F}_v \,|\, \mathbf{s}']$ is split into its visual (1,280) and sensor (7) parts (Fig.~\ref{fig:pipeline}). The visual branch applies dense--ReLU(256), dropout 0.2 [43], and dense--ReLU(64); the sensor branch a single dense--ReLU(64). The two 64-dimensional representations are combined by element-wise addition (late fusion) [11], passed through dense--ReLU(64) with dropout 0.2, and mapped through a sigmoid scaled by 100:
 \begin{equation}
 \hat{y} = 100 \cdot \sigma\bigl(g\bigl(h_v(\mathbf{F}_v) + h_s(\mathbf{s}')\bigr)\bigr).
 \end{equation}
-The network has 349,121 trainable parameters, of which 98.6\% lie in the visual branch. It is trained with mean squared error, Adam [33] at learning rate $10^{-3}$, batch size 128, and 60 epochs, with the seed fixed at 42.
+The network has 349,121 trainable parameters, of which 98.6\% lie in the visual branch. It is trained with mean squared error, Adam [42] at learning rate $10^{-3}$, batch size 128, and 60 epochs, with the seed fixed at 42.
 
 \begin{figure}[!t]
 \centering
@@ -133,7 +133,7 @@ The network has 349,121 trainable parameters, of which 98.6\% lie in the visual 
 \end{figure}
 
 \subsection{Mahalanobis Anomaly Module and Decision Logic}
-For each sample, the 4-dimensional vector $\mathbf{z} = [\hat{y}, s'_{\text{ethanol}}, s'_{\text{CO}_2}, s'_{\text{formaldehyde}}]$ is formed from the predicted index and the three scaled gas channels. The mean $\boldsymbol{\mu}$ and covariance $\boldsymbol{\Sigma}$ (with a $10^{-6}\mathbf{I}$ ridge) are estimated from training fresh samples only, and the squared Mahalanobis distance [22], [23] is
+For each sample, the 4-dimensional vector $\mathbf{z} = [\hat{y}, s'_{\text{ethanol}}, s'_{\text{CO}_2}, s'_{\text{formaldehyde}}]$ is formed from the predicted index and the three scaled gas channels. The mean $\boldsymbol{\mu}$ and covariance $\boldsymbol{\Sigma}$ (with a $10^{-6}\mathbf{I}$ ridge) are estimated from training fresh samples only, and the squared Mahalanobis distance [32], [33] is
 \begin{equation}
 D^2(\mathbf{z}) = (\mathbf{z}-\boldsymbol{\mu})^{\mathsf{T}}\boldsymbol{\Sigma}^{-1}(\mathbf{z}-\boldsymbol{\mu}).
 \end{equation}
@@ -144,7 +144,7 @@ The alert threshold $\tau$ is the empirical 99th percentile of $D^2$ over the tr
 and a sample that triggers the alert is classified as formalin-mixed; otherwise it is fresh if $\hat{y}\geq70$ and rotten otherwise. The gate is fitted twice, once on float32 scores and once on the deployed int8 scores.
 
 \subsection{Post-Training Quantisation}
-The trained network was exported and converted to a TensorFlow Lite flatbuffer with full 8-bit integer quantisation [26], using 300 training samples for calibration (Fig.~\ref{fig:quant}). Quantised values relate to real values through a scale $S$ and zero point $Z$,
+The trained network was exported and converted to a TensorFlow Lite flatbuffer with full 8-bit integer quantisation [12], using 300 training samples for calibration (Fig.~\ref{fig:quant}). Quantised values relate to real values through a scale $S$ and zero point $Z$,
 \begin{equation}
 q = \mathrm{round}\bigl(x/S\bigr) + Z, \qquad x \approx S\,(q-Z).
 \end{equation}
@@ -158,7 +158,7 @@ For the converted model the input is quantised with a scale of 0.01671 and a zer
 \end{figure}
 
 \section{Experimental Setup}
-The pipeline was implemented in Python with TensorFlow/Keras [31], NumPy, pandas, and scikit-learn [32], and run in a Kaggle notebook on a CUDA-enabled GPU. The seed was 42 for NumPy and TensorFlow. Regression quality is reported as mean absolute error (MAE); classification as accuracy and per-class precision, recall, and F1 [36]; the alert as recall, precision, and a Wilson 95\% confidence interval [35]. Quantisation is assessed by file size, the float32--int8 index difference, and the int8 pipeline confusion matrix. The target platform is an ESP32-S3-based handheld design with an OV2640 camera, a ZE08-CH2O formaldehyde module, a BME680 environmental array, and an MLX90614 infrared thermometer; the hardware was designed but not built or measured in this study.
+The pipeline was implemented in Python with TensorFlow/Keras [40], NumPy, pandas, and scikit-learn [41], and run in a Kaggle notebook on a CUDA-enabled GPU. The seed was 42 for NumPy and TensorFlow. Regression quality is reported as mean absolute error (MAE); classification as accuracy and per-class precision, recall, and F1 [45]; the alert as recall, precision, and a Wilson 95\% confidence interval [44]. Quantisation is assessed by file size, the float32--int8 index difference, and the int8 pipeline confusion matrix. The target platform is an ESP32-S3-based handheld design with an OV2640 camera, a ZE08-CH2O formaldehyde module, a BME680 environmental array, and an MLX90614 infrared thermometer; the hardware was designed but not built or measured in this study.
 
 \section{Results}
 
@@ -294,45 +294,99 @@ This paper presented a multimodal pipeline that fuses camera images with conditi
 
 \section*{References}
 
-\begin{thebibliography}{36}
+\begin{thebibliography}{46}
 
-\bibitem{iarC2012} International Agency for Research on Cancer, \textit{A Review of Human Carcinogens: Chemical Agents and Related Occupations}, IARC Monographs on the Evaluation of Carcinogenic Risks to Humans, vol. 100F. Lyon, France: IARC, 2012.
-\bibitem{ref2}D. M. Holcroft and E. J. Mitcham, ``Postharvest physiology and handling of litchi (\textit{Litchi chinensis} Sonn.),'' \textit{HortScience}, vol. 31, no. 6, pp. 896--901, 1996.
-\bibitem{ref3}Y. Jiang, X. Duan, D. Joyce, Z. Zhang, and J. Li, ``Advances in understanding of enzymatic browning in harvested litchi fruit,'' \textit{Food Chemistry}, vol. 88, no. 3, pp. 443--446, 2004.
-\bibitem{ref4}S. Z. Tasnim, S. A. Awsaf, and M. H. I. Bijoy, ``LADD: A multimodal image--sensor benchmark dataset for litchi freshness and formalin adulteration detection (Version 1),'' \textit{Mendeley Data}, 2025, doi: 10.17632/6n9zbrp75r.1.
-\bibitem{ref5}A. Bhargava and A. Bansal, ``Fruits and vegetables quality evaluation using computer vision: A review,'' \textit{J. King Saud Univ. -- Comput. Inf. Sci.}, vol. 33, no. 3, pp. 243--257, 2021.
-\bibitem{ref6}B. Zhang \textit{et al.}, ``Principles, developments and applications of computer vision for external quality inspection of fruits and vegetables: A review,'' \textit{Food Research International}, vol. 62, pp. 326--343, 2014.
-\bibitem{ref7}S. P. Mohanty, D. P. Hughes, and M. Salath\'e, ``Using deep learning for image-based plant disease detection,'' \textit{Frontiers in Plant Science}, vol. 7, Art. no. 1419, 2016.
-\bibitem{ref8}A. Kamilaris and F. X. Prenafeta-Bold\'u, ``Deep learning in agriculture: A survey,'' \textit{Computers and Electronics in Agriculture}, vol. 147, pp. 70--90, 2018.
-\bibitem{ref9}M. Sandler, A. Howard, M. Zhu, A. Zhmoginov, and L.-C. Chen, ``MobileNetV2: Inverted residuals and linear bottlenecks,'' in \textit{Proc. IEEE Conf. Comput. Vis. Pattern Recognit. (CVPR)}, 2018, pp. 4510--4520.
-\bibitem{ref10}A. G. Howard \textit{et al.}, ``MobileNets: Efficient convolutional neural networks for mobile vision applications,'' \textit{arXiv:1704.04861}, 2017.
-\bibitem{ref11}J. Deng, W. Dong, R. Socher, L.-J. Li, K. Li, and L. Fei-Fei, ``ImageNet: A large-scale hierarchical image database,'' in \textit{Proc. IEEE Conf. Comput. Vis. Pattern Recognit. (CVPR)}, 2009, pp. 248--255.
-\bibitem{ref12}S. J. Pan and Q. Yang, ``A survey on transfer learning,'' \textit{IEEE Trans. Knowl. Data Eng.}, vol. 22, no. 10, pp. 1345--1359, 2010.
-\bibitem{ref13}J. W. Gardner and P. N. Bartlett, ``A brief history of electronic noses,'' \textit{Sensors and Actuators B: Chemical}, vol. 18, no. 1--3, pp. 210--211, 1994.
-\bibitem{ref14}F. R\"ock, N. Barsan, and U. Weimar, ``Electronic nose: Current status and future trends,'' \textit{Chemical Reviews}, vol. 108, no. 2, pp. 705--725, 2008.
-\bibitem{ref15}A. Loutfi, S. Coradeschi, G. K. Mani, P. Shankar, and J. B. B. Rayappan, ``Electronic noses for food quality: A review,'' \textit{Journal of Food Engineering}, vol. 144, pp. 103--111, 2015.
-\bibitem{ref16}S. Xu \textit{et al.}, ``Quality detection of litchi stored in different environments using an electronic nose,'' \textit{Sensors}, vol. 16, no. 6, Art. no. 852, 2016.
-\bibitem{ref17}A. Rudnitskaya, ``Calibration update and drift correction for electronic noses and tongues,'' \textit{Frontiers in Chemistry}, vol. 6, Art. no. 433, 2018.
-\bibitem{ref18}T. Baltru\v{s}aitis, C. Ahuja, and L.-P. Morency, ``Multimodal machine learning: A survey and taxonomy,'' \textit{IEEE Trans. Pattern Anal. Mach. Intell.}, vol. 41, no. 2, pp. 423--443, 2019.
-\bibitem{ref19}D. L. Hall and J. Llinas, ``An introduction to multisensor data fusion,'' \textit{Proceedings of the IEEE}, vol. 85, no. 1, pp. 6--23, 1997.
-\bibitem{ref20}R. E. Kalman, ``A new approach to linear filtering and prediction problems,'' \textit{Journal of Basic Engineering}, vol. 82, no. 1, pp. 35--45, 1960.
-\bibitem{ref21}R. K. Mehra, ``On the identification of variances and adaptive Kalman filtering,'' \textit{IEEE Trans. Autom. Control}, vol. 15, no. 2, pp. 175--184, 1970.
-\bibitem{ref22}P. C. Mahalanobis, ``On the generalized distance in statistics,'' \textit{Proc. Natl. Inst. Sci. India}, vol. 2, no. 1, pp. 49--55, 1936.
-\bibitem{ref23}R. De Maesschalck, D. Jouan-Rimbaud, and D. L. Massart, ``The Mahalanobis distance,'' \textit{Chemometrics and Intelligent Laboratory Systems}, vol. 50, no. 1, pp. 1--18, 2000.
-\bibitem{ref24}V. Chandola, A. Banerjee, and V. Kumar, ``Anomaly detection: A survey,'' \textit{ACM Computing Surveys}, vol. 41, no. 3, Art. no. 15, 2009.
-\bibitem{ref25}D. Hendrycks and K. Gimpel, ``A baseline for detecting misclassified and out-of-distribution examples in neural networks,'' in \textit{Proc. Int. Conf. Learn. Represent. (ICLR)}, 2017.
-\bibitem{ref26}B. Jacob \textit{et al.}, ``Quantization and training of neural networks for efficient integer-arithmetic-only inference,'' in \textit{Proc. IEEE Conf. Comput. Vis. Pattern Recognit. (CVPR)}, 2018, pp. 2704--2713.
-\bibitem{ref27}A. Gholami, S. Kim, Z. Dong, Z. Yao, M. W. Mahoney, and K. Keutzer, ``A survey of quantization methods for efficient neural network inference,'' in \textit{Low-Power Computer Vision}. Chapman and Hall/CRC, 2022, pp. 291--326.
-\bibitem{ref28}R. David \textit{et al.}, ``TensorFlow Lite Micro: Embedded machine learning for TinyML systems,'' \textit{Proc. Mach. Learn. Syst.}, vol. 3, pp. 800--811, 2021.
-\bibitem{ref29}C. Banbury \textit{et al.}, ``MLPerf Tiny benchmark,'' \textit{arXiv:2106.07597}, 2021.
-\bibitem{ref30}P. P. Ray, ``A review on TinyML: State-of-the-art and prospects,'' \textit{J. King Saud Univ. -- Comput. Inf. Sci.}, vol. 34, no. 4, pp. 1595--1623, 2022.
-\bibitem{ref31}M. Abadi \textit{et al.}, ``TensorFlow: A system for large-scale machine learning,'' in \textit{Proc. 12th USENIX Symp. Operating Systems Design and Implementation (OSDI)}, 2016, pp. 265--283.
-\bibitem{ref32}F. Pedregosa \textit{et al.}, ``Scikit-learn: Machine learning in Python,'' \textit{J. Mach. Learn. Res.}, vol. 12, pp. 2825--2830, 2011.
-\bibitem{ref33}D. P. Kingma and J. Ba, ``Adam: A method for stochastic optimization,'' in \textit{Proc. Int. Conf. Learn. Represent. (ICLR)}, 2015.
-\bibitem{ref34}N. Srivastava, G. Hinton, A. Krizhevsky, I. Sutskever, and R. Salakhutdinov, ``Dropout: A simple way to prevent neural networks from overfitting,'' \textit{J. Mach. Learn. Res.}, vol. 15, no. 56, pp. 1929--1958, 2014.
-\bibitem{ref35}L. D. Brown, T. T. Cai, and A. DasGupta, ``Interval estimation for a binomial proportion,'' \textit{Statistical Science}, vol. 16, no. 2, pp. 101--133, 2001.
-\bibitem{ref36}M. Sokolova and G. Lapalme, ``A systematic analysis of performance measures for classification tasks,'' \textit{Information Processing and Management}, vol. 45, no. 4, pp. 427--437, 2009.
-\bibitem{ref37}Espressif Systems, ``ESP32-S3 series datasheet,'' Espressif Systems, Shanghai, China, 2023.
+\bibitem{n1} P. Biswas, R. T. Isty, and R. A. Rimon, ``A hybrid sensor and CNN based system for formalin detection and quality classification of apples,'' in \textit{Proc. 2026 IEEE 2nd Int. Conf. Quantum Photonics, Artificial Intelligence and Networking (QPAIN)}, 2026, pp. 1--6, doi: 10.1109/QPAIN69676.2026.11545536.
+
+\bibitem{n2} R. Rahmatia, M. R. Rasyid, and N. Arifin, ``Hybrid machine learning models based on MobileNetV2 feature extraction for Robusta coffee leaf disease classification,'' \textit{J. Embedded Syst. Secur. Intell. Syst.}, vol. 7, no. 1, pp. 127--136, 2026, doi: 10.59562/jessi.v7i1.11896.
+
+\bibitem{n3} A. Shrivastava and P. R. Vamsi, ``Mahalanobis distance-based supervised and semi-supervised machine learning methods for anomaly detection in IoT sensor data,'' \textit{Int. J. Sensors Wireless Commun. Control}, 2026, doi: 10.2174/0122103279403481251014104800.
+
+\bibitem{n4} S. Z. Tasnim, S. A. Awsaf, and M. H. I. Bijoy, ``LADD: A multimodal image--sensor benchmark dataset for litchi freshness and formalin adulteration detection (Version 1),'' \textit{Mendeley Data}, 2025, doi: 10.17632/6n9zbrp75r.1.
+
+\bibitem{n5} A. Sattar, M. A. M. Ridoy, A. K. Saha, H. M. H. Babu, and M. N. Huda, ``Computer vision based deep learning approach for toxic and harmful substances detection in fruits,'' \textit{Heliyon}, vol. 10, no. 3, Art. no. e25371, 2024, doi: 10.1016/j.heliyon.2024.e25371.
+
+\bibitem{n6} S. Xu \textit{et al.}, ``Quality detection of litchi stored in different environments using an electronic nose,'' \textit{Sensors}, vol. 16, no. 6, Art. no. 852, 2016.
+
+\bibitem{n7} International Agency for Research on Cancer, \textit{A Review of Human Carcinogens: Chemical Agents and Related Occupations}, IARC Monographs on the Evaluation of Carcinogenic Risks to Humans, vol. 100F. Lyon, France: IARC, 2012.
+
+\bibitem{n8} I. Anagnostaki, V. Anastassopoulos, and G. Koukiou, ``Applications of the Kalman filter in physical processes: A review,'' \textit{Applied Sciences}, vol. 16, no. 10, Art. no. 4649, 2026.
+
+\bibitem{n9} P. Knap and U. Jachymczyk, ``Hybrid late-fusion approach for intelligent fault identification under cross-load operating conditions,'' \textit{IEEE Access}, vol. 14, 2026, doi: 10.1109/ACCESS.2026.3680489.
+
+\bibitem{n10} S. A. Cruz Romero and S. E. Maldonado Guerra, ``INT8 quantization makes ARM edge inference dispatch-invariant,'' \textit{arXiv:2607.23227}, 2026.
+
+\bibitem{n11} T. Baltru\v{s}aitis, C. Ahuja, and L.-P. Morency, ``Multimodal machine learning: A survey and taxonomy,'' \textit{IEEE Trans. Pattern Anal. Mach. Intell.}, vol. 41, no. 2, pp. 423--443, 2019.
+
+\bibitem{n12} B. Jacob \textit{et al.}, ``Quantization and training of neural networks for efficient integer-arithmetic-only inference,'' in \textit{Proc. IEEE Conf. Comput. Vis. Pattern Recognit. (CVPR)}, 2018, pp. 2704--2713.
+
+\bibitem{n13} A. Rudnitskaya, ``Calibration update and drift correction for electronic noses and tongues,'' \textit{Frontiers in Chemistry}, vol. 6, Art. no. 433, 2018.
+
+\bibitem{n14} M. Sandler, A. Howard, M. Zhu, A. Zhmoginov, and L.-C. Chen, ``MobileNetV2: Inverted residuals and linear bottlenecks,'' in \textit{Proc. IEEE Conf. Comput. Vis. Pattern Recognit. (CVPR)}, 2018, pp. 4510--4520.
+
+\bibitem{n15} S. G. K. Patro and K. K. Sahu, ``Normalization: A preprocessing stage,'' \textit{arXiv:1503.06462}, 2015.
+
+\bibitem{n16} S. W. Smith, \textit{The Scientist and Engineer's Guide to Digital Signal Processing}. San Diego, CA, USA: California Technical Publishing, 1997.
+
+\bibitem{n17} D. M. Holcroft and E. J. Mitcham, ``Postharvest physiology and handling of litchi (\textit{Litchi chinensis} Sonn.),'' \textit{HortScience}, vol. 31, no. 6, pp. 896--901, 1996.
+
+\bibitem{n18} Y. Jiang, X. Duan, D. Joyce, Z. Zhang, and J. Li, ``Advances in understanding of enzymatic browning in harvested litchi fruit,'' \textit{Food Chemistry}, vol. 88, no. 3, pp. 443--446, 2004.
+
+\bibitem{n19} A. Bhargava and A. Bansal, ``Fruits and vegetables quality evaluation using computer vision: A review,'' \textit{J. King Saud Univ. -- Comput. Inf. Sci.}, vol. 33, no. 3, pp. 243--257, 2021.
+
+\bibitem{n20} B. Zhang \textit{et al.}, ``Principles, developments and applications of computer vision for external quality inspection of fruits and vegetables: A review,'' \textit{Food Research International}, vol. 62, pp. 326--343, 2014.
+
+\bibitem{n21} S. P. Mohanty, D. P. Hughes, and M. Salath\'e, ``Using deep learning for image-based plant disease detection,'' \textit{Frontiers in Plant Science}, vol. 7, Art. no. 1419, 2016.
+
+\bibitem{n22} A. Kamilaris and F. X. Prenafeta-Bold\'u, ``Deep learning in agriculture: A survey,'' \textit{Computers and Electronics in Agriculture}, vol. 147, pp. 70--90, 2018.
+
+\bibitem{n23} A. G. Howard \textit{et al.}, ``MobileNets: Efficient convolutional neural networks for mobile vision applications,'' \textit{arXiv:1704.04861}, 2017.
+
+\bibitem{n24} J. Deng, W. Dong, R. Socher, L.-J. Li, K. Li, and L. Fei-Fei, ``ImageNet: A large-scale hierarchical image database,'' in \textit{Proc. IEEE Conf. Comput. Vis. Pattern Recognit. (CVPR)}, 2009, pp. 248--255.
+
+\bibitem{n25} S. J. Pan and Q. Yang, ``A survey on transfer learning,'' \textit{IEEE Trans. Knowl. Data Eng.}, vol. 22, no. 10, pp. 1345--1359, 2010.
+
+\bibitem{n26} J. W. Gardner and P. N. Bartlett, ``A brief history of electronic noses,'' \textit{Sensors and Actuators B: Chemical}, vol. 18, no. 1--3, pp. 210--211, 1994.
+
+\bibitem{n27} F. R\"ock, N. Barsan, and U. Weimar, ``Electronic nose: Current status and future trends,'' \textit{Chemical Reviews}, vol. 108, no. 2, pp. 705--725, 2008.
+
+\bibitem{n28} A. Loutfi, S. Coradeschi, G. K. Mani, P. Shankar, and J. B. B. Rayappan, ``Electronic noses for food quality: A review,'' \textit{Journal of Food Engineering}, vol. 144, pp. 103--111, 2015.
+
+\bibitem{n29} D. L. Hall and J. Llinas, ``An introduction to multisensor data fusion,'' \textit{Proceedings of the IEEE}, vol. 85, no. 1, pp. 6--23, 1997.
+
+\bibitem{n30} R. E. Kalman, ``A new approach to linear filtering and prediction problems,'' \textit{Journal of Basic Engineering}, vol. 82, no. 1, pp. 35--45, 1960.
+
+\bibitem{n31} R. K. Mehra, ``On the identification of variances and adaptive Kalman filtering,'' \textit{IEEE Trans. Autom. Control}, vol. 15, no. 2, pp. 175--184, 1970.
+
+\bibitem{n32} P. C. Mahalanobis, ``On the generalized distance in statistics,'' \textit{Proc. Natl. Inst. Sci. India}, vol. 2, no. 1, pp. 49--55, 1936.
+
+\bibitem{n33} R. De Maesschalck, D. Jouan-Rimbaud, and D. L. Massart, ``The Mahalanobis distance,'' \textit{Chemometrics and Intelligent Laboratory Systems}, vol. 50, no. 1, pp. 1--18, 2000.
+
+\bibitem{n34} V. Chandola, A. Banerjee, and V. Kumar, ``Anomaly detection: A survey,'' \textit{ACM Computing Surveys}, vol. 41, no. 3, Art. no. 15, 2009.
+
+\bibitem{n35} D. Hendrycks and K. Gimpel, ``A baseline for detecting misclassified and out-of-distribution examples in neural networks,'' in \textit{Proc. Int. Conf. Learn. Represent. (ICLR)}, 2017.
+
+\bibitem{n36} A. Gholami, S. Kim, Z. Dong, Z. Yao, M. W. Mahoney, and K. Keutzer, ``A survey of quantization methods for efficient neural network inference,'' in \textit{Low-Power Computer Vision}. Chapman and Hall/CRC, 2022, pp. 291--326.
+
+\bibitem{n37} R. David \textit{et al.}, ``TensorFlow Lite Micro: Embedded machine learning for TinyML systems,'' \textit{Proc. Mach. Learn. Syst.}, vol. 3, pp. 800--811, 2021.
+
+\bibitem{n38} C. Banbury \textit{et al.}, ``MLPerf Tiny benchmark,'' \textit{arXiv:2106.07597}, 2021.
+
+\bibitem{n39} P. P. Ray, ``A review on TinyML: State-of-the-art and prospects,'' \textit{J. King Saud Univ. -- Comput. Inf. Sci.}, vol. 34, no. 4, pp. 1595--1623, 2022.
+
+\bibitem{n40} M. Abadi \textit{et al.}, ``TensorFlow: A system for large-scale machine learning,'' in \textit{Proc. 12th USENIX Symp. Operating Systems Design and Implementation (OSDI)}, 2016, pp. 265--283.
+
+\bibitem{n41} F. Pedregosa \textit{et al.}, ``Scikit-learn: Machine learning in Python,'' \textit{J. Mach. Learn. Res.}, vol. 12, pp. 2825--2830, 2011.
+
+\bibitem{n42} D. P. Kingma and J. Ba, ``Adam: A method for stochastic optimization,'' in \textit{Proc. Int. Conf. Learn. Represent. (ICLR)}, 2015.
+
+\bibitem{n43} N. Srivastava, G. Hinton, A. Krizhevsky, I. Sutskever, and R. Salakhutdinov, ``Dropout: A simple way to prevent neural networks from overfitting,'' \textit{J. Mach. Learn. Res.}, vol. 15, no. 56, pp. 1929--1958, 2014.
+
+\bibitem{n44} L. D. Brown, T. T. Cai, and A. DasGupta, ``Interval estimation for a binomial proportion,'' \textit{Statistical Science}, vol. 16, no. 2, pp. 101--133, 2001.
+
+\bibitem{n45} M. Sokolova and G. Lapalme, ``A systematic analysis of performance measures for classification tasks,'' \textit{Information Processing and Management}, vol. 45, no. 4, pp. 427--437, 2009.
+
+\bibitem{n46} Espressif Systems, ``ESP32-S3 series datasheet,'' Espressif Systems, Shanghai, China, 2023.
 \end{thebibliography}
 
 \end{document}
