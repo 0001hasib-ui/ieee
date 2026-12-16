@@ -188,7 +188,14 @@ For the converted model the input is quantised with a scale of 0.01671 and a zer
 \end{figure}
 
 \section{Experimental Setup}
-The pipeline was implemented in Python with TensorFlow/Keras [40], NumPy, pandas, and scikit-learn [41], and run in a Kaggle notebook on a CUDA-enabled GPU. The seed was 42 for NumPy and TensorFlow. Regression quality is reported as mean absolute error (MAE); classification as accuracy and per-class precision, recall, and F1 [45]; the alert as recall, precision, and a Wilson 95\% confidence interval [44]. Quantisation is assessed by file size, the float32--int8 index difference, and the int8 pipeline confusion matrix. The target platform is an ESP32-S3-based handheld design with an OV2640 camera, a ZE08-CH2O formaldehyde module, a BME680 environmental array, and an MLX90614 infrared thermometer; the hardware was designed but not built or measured in this study.
+The pipeline was implemented in Python with TensorFlow/Keras [40], NumPy, pandas, and scikit-learn [41], and run in a Kaggle notebook on a CUDA-enabled GPU. The seed was 42 for NumPy and TensorFlow. Regression quality is reported as mean absolute error (MAE); classification as accuracy and per-class precision, recall, and F1 [45]; the alert as recall, precision, and a Wilson 95\% confidence interval [44]. Quantisation is assessed by file size, the float32--int8 index difference, and the int8 pipeline confusion matrix. The target platform is an ESP32-S3-based handheld design with an OV2640 camera, a ZE08-CH2O formaldehyde module, a BME680 environmental array, and an MLX90614 infrared thermometer [46]; the result would be sent to a Flutter mobile app over Bluetooth Low Energy, and Fig.~\ref{fig:device} shows the block diagram. The hardware was designed but not built or measured in this study.
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=\columnwidth]{imgs/fig_device.png}
+\caption{Block diagram of the planned ESP32-S3 handheld screening device (design only). The camera and gas/environment sensors feed the int8 fusion head and Mahalanobis gate, and the result reaches a Flutter mobile app over Bluetooth Low Energy.}
+\label{fig:device}
+\end{figure}
 
 \section{Results}
 
